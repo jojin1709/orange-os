@@ -72,8 +72,12 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   install -m 0755 target/release/orange-shell /usr/local/bin/orange-shell
   install -m 0755 target/release/opa /usr/local/bin/opa
 
-  # Clean build artifacts & toolchain from rootfs to keep ISO and WSL tarball lean
-  rm -rf /src/orangeos-system/target /root/.cargo /root/.rustup
+  # Clean build artifacts, dev headers & toolchain from rootfs to keep ISO and WSL tarball lean
+  apk del --no-cache build-base pkgconfig \
+    wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
+    mesa-dev libdrm-dev fontconfig-dev freetype-dev \
+    grub grub-bios grub-efi xorriso squashfs-tools || true
+  rm -rf /src/orangeos-system /root/.cargo /root/.rustup /var/cache/apk/* /usr/share/man/* /usr/share/doc/*
 '
 
 echo "[5/6] Configuring OpenRC auto-login, seatd, udev & OrangeOS boot service..."
