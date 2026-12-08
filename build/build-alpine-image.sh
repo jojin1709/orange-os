@@ -76,7 +76,7 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   apk del --no-cache build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev \
-    grub grub-bios grub-efi xorriso squashfs-tools || true
+    grub grub-bios grub-efi xorriso || true
   rm -rf /src/orangeos-system /root/.cargo /root/.rustup /var/cache/apk/* /usr/share/man/* /usr/share/doc/*
 '
 
@@ -91,9 +91,11 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add orangeos default
   mkdir -p /root/.local/share/orangeos/apps
 
-  # Ensure kernel initramfs always finds /init and loads GPU + USB tablet drivers
-  ln -sf /sbin/init /init
+  # Ensure kernel loads GPU + USB tablet + CD-ROM/SquashFS drivers
   printf "drm\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
+  printf "features=\"ata base cdrom ext4 kms scsi squashfs usb virtio\"\n" > /etc/mkinitfs/mkinitfs.conf
+  KVER=$(ls /lib/modules | head -n1)
+  mkinitfs "$KVER"
 '
 
 echo "[6/6] Exporting dist/orangeos-wsl.tar.gz and dist/orangeos-x86_64.iso..."
@@ -102,9 +104,41 @@ umount -lf "${ROOTFS_DIR}/dev" "${ROOTFS_DIR}/proc" "${ROOTFS_DIR}/sys" 2>/dev/n
 # 1. Export WSL2 rootfs tarball
 tar --numeric-owner -czf "${DIST_DIR}/orangeos-wsl.tar.gz" -C "${ROOTFS_DIR}" .
 
-# 2. Build initramfs + bootable GRUB ISO
+# 2. Build SquashFS rootfs + tiny initramfs with switch_root (avoids 896MB BIOS initrd limit)
 cp "${ROOTFS_DIR}/boot/vmlinuz-lts" "${ISO_STAGING}/boot/vmlinuz-lts"
-(cd "${ROOTFS_DIR}" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "${ISO_STAGING}/boot/initramfs-orangeos")
+mksquashfs "${ROOTFS_DIR}" "${ISO_STAGING}/orangeos.squashfs" -comp gzip -noappend
+
+INITRD_WORK="${WORK_DIR}/initrd"
+rm -rf "${INITRD_WORK}" && mkdir -p "${INITRD_WORK}"
+(cd "${INITRD_WORK}" && gzip -dc "${ROOTFS_DIR}/boot/initramfs-lts" | cpio -idmu 2>/dev/null)
+cat > "${INITRD_WORK}/init" <<'EOF'
+#!/bin/sh
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+
+for mod in sr_mod cdrom isofs squashfs overlay ata_piix ahci virtio_blk virtio_scsi; do
+  modprobe "$mod" 2>/dev/null || true
+done
+
+mkdir -p /mnt/cdrom /mnt/ro /mnt/rw /mnt/newroot
+i=0
+while [ ! -b /dev/sr0 ] && [ "$i" -lt 20 ]; do
+  sleep 0.25
+  i=$((i + 1))
+done
+
+mount -t iso9660 -o ro /dev/sr0 /mnt/cdrom || exec /bin/sh
+mount -t squashfs -o ro /mnt/cdrom/orangeos.squashfs /mnt/ro || exec /bin/sh
+mount -t tmpfs tmpfs /mnt/rw
+mkdir -p /mnt/rw/upper /mnt/rw/work
+mount -t overlay overlay -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /mnt/newroot || exec /bin/sh
+
+exec switch_root /mnt/newroot /sbin/init
+EOF
+chmod 0755 "${INITRD_WORK}/init"
+(cd "${INITRD_WORK}" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "${ISO_STAGING}/boot/initramfs-orangeos")
 
 grub-mkrescue -o "${DIST_DIR}/orangeos-x86_64.iso" "${ISO_STAGING}"
 
