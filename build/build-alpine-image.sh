@@ -4,7 +4,7 @@ set -euo pipefail
 # Reproducible Alpine Linux (x86_64 musl) build pipeline for OrangeOS.
 # Produces:
 #   1. dist/orangeos-wsl.tar.gz   (WSL2 / WSO rootfs tarball)
-#   2. dist/orangeos-x86_64.iso   (Bootable GRUB ISO for QEMU / VMware / VirtualBox)
+#   2. dist/orangeos-x86_64.iso   (Bootable GRUB + SquashFS Live ISO for QEMU / VMware / VirtualBox)
 
 ALPINE_BRANCH="${ALPINE_BRANCH:-v3.21}"
 ALPINE_VERSION="${ALPINE_VERSION:-3.21.2}"
@@ -16,6 +16,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WORK_DIR="${WORKSPACE_ROOT}/target/alpine-build"
 ROOTFS_DIR="${WORK_DIR}/rootfs"
+INITRD_DIR="${WORK_DIR}/initramfs"
 ISO_STAGING="${WORK_DIR}/iso"
 DIST_DIR="${WORKSPACE_ROOT}/dist"
 
@@ -25,23 +26,23 @@ if [[ "$(id -u)" -ne 0 ]]; then
 fi
 
 mkdir -p "${WORK_DIR}" "${DIST_DIR}"
-rm -rf "${ROOTFS_DIR}" "${ISO_STAGING}"
-mkdir -p "${ROOTFS_DIR}" "${ISO_STAGING}/boot/grub"
+rm -rf "${ROOTFS_DIR}" "${INITRD_DIR}" "${ISO_STAGING}"
+mkdir -p "${ROOTFS_DIR}" "${INITRD_DIR}" "${ISO_STAGING}/boot/grub" "${ISO_STAGING}/live"
 
-echo "[1/6] Fetching Alpine ${ALPINE_VERSION} (${ARCH}) minirootfs..."
+echo "[1/7] Fetching Alpine ${ALPINE_VERSION} (${ARCH}) minirootfs..."
 if [[ ! -f "${WORK_DIR}/${MINIROOTFS_TAR}" ]]; then
   curl -fsSL "${MINIROOTFS_URL}" -o "${WORK_DIR}/${MINIROOTFS_TAR}"
 fi
 tar -xzf "${WORK_DIR}/${MINIROOTFS_TAR}" -C "${ROOTFS_DIR}"
 
-echo "[2/6] Configuring Alpine APK repositories & DNS..."
+echo "[2/7] Configuring Alpine APK repositories & DNS..."
 cp /etc/resolv.conf "${ROOTFS_DIR}/etc/resolv.conf" || true
 cat > "${ROOTFS_DIR}/etc/apk/repositories" <<EOF
 https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/main
 https://dl-cdn.alpinelinux.org/alpine/${ALPINE_BRANCH}/community
 EOF
 
-echo "[3/6] Copying OrangeOS workspace into chroot..."
+echo "[3/7] Copying OrangeOS workspace into chroot..."
 mkdir -p "${ROOTFS_DIR}/src/orangeos-system"
 cp -a "${WORKSPACE_ROOT}/Cargo.toml" "${ROOTFS_DIR}/src/orangeos-system/"
 cp -a "${WORKSPACE_ROOT}/crates" "${ROOTFS_DIR}/src/orangeos-system/"
@@ -51,13 +52,12 @@ mount --bind /proc "${ROOTFS_DIR}/proc"
 mount --bind /sys "${ROOTFS_DIR}/sys"
 trap 'umount -lf "${ROOTFS_DIR}/dev" "${ROOTFS_DIR}/proc" "${ROOTFS_DIR}/sys" 2>/dev/null || true' EXIT
 
-echo "[4/6] Installing Alpine kernel, Wayland/DRM stack & building Rust binaries (musl)..."
+echo "[4/7] Installing Alpine kernel, Wayland/DRM stack & building Rust binaries (musl)..."
 chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   apk update
   apk add --no-cache \
     linux-lts openrc alpine-base eudev udev-init-scripts \
     seatd libinput mesa-dri-gallium mesa-egl libdrm \
-    grub grub-bios grub-efi xorriso squashfs-tools mkinitfs \
     curl build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev
@@ -72,15 +72,14 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   install -m 0755 target/release/orange-shell /usr/local/bin/orange-shell
   install -m 0755 target/release/opa /usr/local/bin/opa
 
-  # Clean build artifacts, dev headers & toolchain from rootfs to keep ISO and WSL tarball lean
+  # Clean build-only packages & caches so rootfs stays lean
   apk del --no-cache build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
-    mesa-dev libdrm-dev fontconfig-dev freetype-dev \
-    grub grub-bios grub-efi xorriso || true
+    mesa-dev libdrm-dev fontconfig-dev freetype-dev || true
   rm -rf /src/orangeos-system /root/.cargo /root/.rustup /var/cache/apk/* /usr/share/man/* /usr/share/doc/*
 '
 
-echo "[5/6] Configuring OpenRC auto-login, seatd, udev & OrangeOS boot service..."
+echo "[5/7] Configuring OpenRC auto-login, seatd, udev & OrangeOS boot service..."
 install -m 0644 "${SCRIPT_DIR}/openrc/inittab" "${ROOTFS_DIR}/etc/inittab"
 install -m 0755 "${SCRIPT_DIR}/openrc/orangeos" "${ROOTFS_DIR}/etc/init.d/orangeos"
 cp "${SCRIPT_DIR}/grub/grub.cfg" "${ISO_STAGING}/boot/grub/grub.cfg"
@@ -90,55 +89,86 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add seatd default
   rc-update add orangeos default
   mkdir -p /root/.local/share/orangeos/apps
-
-  # Ensure kernel loads GPU + USB tablet + CD-ROM/SquashFS drivers
   printf "drm\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
-  printf "features=\"ata base cdrom ext4 kms scsi squashfs usb virtio\"\n" > /etc/mkinitfs/mkinitfs.conf
-  KVER=$(ls /lib/modules | head -n1)
-  mkinitfs "$KVER"
 '
 
-echo "[6/6] Exporting dist/orangeos-wsl.tar.gz and dist/orangeos-x86_64.iso..."
+echo "[6/7] Exporting dist/orangeos-wsl.tar.gz..."
 umount -lf "${ROOTFS_DIR}/dev" "${ROOTFS_DIR}/proc" "${ROOTFS_DIR}/sys" 2>/dev/null || true
-
-# 1. Export WSL2 rootfs tarball
 tar --numeric-owner -czf "${DIST_DIR}/orangeos-wsl.tar.gz" -C "${ROOTFS_DIR}" .
 
-# 2. Build SquashFS rootfs + tiny initramfs with switch_root (avoids 896MB BIOS initrd limit)
+echo "[7/7] Building SquashFS + compact initramfs + bootable GRUB ISO..."
 cp "${ROOTFS_DIR}/boot/vmlinuz-lts" "${ISO_STAGING}/boot/vmlinuz-lts"
-mksquashfs "${ROOTFS_DIR}" "${ISO_STAGING}/orangeos.squashfs" -comp gzip -noappend
 
-INITRD_WORK="${WORK_DIR}/initrd"
-rm -rf "${INITRD_WORK}" && mkdir -p "${INITRD_WORK}"
-(cd "${INITRD_WORK}" && gzip -dc "${ROOTFS_DIR}/boot/initramfs-lts" | cpio -idmu 2>/dev/null)
-cat > "${INITRD_WORK}/init" <<'EOF'
+# Build compact initramfs with busybox + musl loader + storage/squashfs/overlay modules
+mkdir -p "${INITRD_DIR}"/{bin,sbin,lib,etc,proc,sys,dev,mnt,ro,rw,newroot}
+cp -a "${ROOTFS_DIR}/bin/busybox" "${INITRD_DIR}/bin/busybox"
+cp -a "${ROOTFS_DIR}"/lib/ld-musl-*.so* "${INITRD_DIR}/lib/"
+if [[ -d "${ROOTFS_DIR}/lib/modules" ]]; then
+  mkdir -p "${INITRD_DIR}/lib/modules"
+  cp -a "${ROOTFS_DIR}/lib/modules/"* "${INITRD_DIR}/lib/modules/"
+fi
+for cmd in sh mount umount switch_root mkdir sleep cat ls modprobe depmod insmod; do
+  ln -sf /bin/busybox "${INITRD_DIR}/bin/${cmd}"
+done
+
+cat > "${INITRD_DIR}/init" <<'INITEOF'
 #!/bin/sh
-export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+export PATH=/bin:/sbin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
 
-for mod in sr_mod cdrom isofs squashfs overlay ata_piix ahci virtio_blk virtio_scsi; do
-  modprobe "$mod" 2>/dev/null || true
+echo "[orangeos-init] Loading storage & filesystem modules..."
+KVER=$(uname -r)
+if [ -d "/lib/modules/${KVER}" ]; then
+  depmod -a "${KVER}" 2>/dev/null || true
+  for m in ata_piix ahci libahci sd_mod sr_mod cdrom isofs squashfs overlay loop virtio_pci virtio_blk virtio_scsi; do
+    modprobe "$m" 2>/dev/null || true
+  done
+fi
+
+echo "[orangeos-init] Searching for OrangeOS live media..."
+FOUND=""
+for try in 1 2 3 4 5 6 7 8 9 10; do
+  for dev in /dev/sr* /dev/cdrom* /dev/vd* /dev/sd*; do
+    [ -b "$dev" ] || continue
+    if mount -o ro "$dev" /mnt 2>/dev/null; then
+      if [ -f /mnt/live/filesystem.squashfs ]; then
+        FOUND="$dev"
+        break
+      fi
+      umount /mnt 2>/dev/null || true
+    fi
+  done
+  [ -n "$FOUND" ] && break
+  sleep 1
 done
 
-mkdir -p /mnt/cdrom /mnt/ro /mnt/rw /mnt/newroot
-i=0
-while [ ! -b /dev/sr0 ] && [ "$i" -lt 20 ]; do
-  sleep 0.25
-  i=$((i + 1))
-done
+if [ -z "$FOUND" ]; then
+  echo "[orangeos-init] ERROR: /live/filesystem.squashfs not found! Dropping to shell."
+  exec /bin/sh
+fi
 
-mount -t iso9660 -o ro /dev/sr0 /mnt/cdrom || exec /bin/sh
-mount -t squashfs -o ro /mnt/cdrom/orangeos.squashfs /mnt/ro || exec /bin/sh
-mount -t tmpfs tmpfs /mnt/rw
-mkdir -p /mnt/rw/upper /mnt/rw/work
-mount -t overlay overlay -o lowerdir=/mnt/ro,upperdir=/mnt/rw/upper,workdir=/mnt/rw/work /mnt/newroot || exec /bin/sh
+mount -t squashfs -o loop,ro /mnt/live/filesystem.squashfs /ro
+mount -t tmpfs tmpfs /rw
+mkdir -p /rw/upper /rw/work
+mount -t overlay overlay -o lowerdir=/ro,upperdir=/rw/upper,workdir=/rw/work /newroot
 
-exec switch_root /mnt/newroot /sbin/init
-EOF
-chmod 0755 "${INITRD_WORK}/init"
-(cd "${INITRD_WORK}" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -9 > "${ISO_STAGING}/boot/initramfs-orangeos")
+mkdir -p /newroot/proc /newroot/sys /newroot/dev
+mount --move /proc /newroot/proc
+mount --move /sys /newroot/sys
+mount --move /dev /newroot/dev
+
+echo "[orangeos-init] Switching root to OrangeOS OpenRC..."
+exec switch_root /newroot /sbin/init
+INITEOF
+chmod +x "${INITRD_DIR}/init"
+
+(cd "${INITRD_DIR}" && find . -print0 | cpio --null -ov --format=newc 2>/dev/null | gzip -6 > "${ISO_STAGING}/boot/initramfs-orangeos")
+
+# Remove /boot from squashfs rootfs (already in ISO /boot) and pack SquashFS
+rm -rf "${ROOTFS_DIR}/boot"/*
+mksquashfs "${ROOTFS_DIR}" "${ISO_STAGING}/live/filesystem.squashfs" -comp gzip -noappend
 
 grub-mkrescue -o "${DIST_DIR}/orangeos-x86_64.iso" "${ISO_STAGING}"
 
