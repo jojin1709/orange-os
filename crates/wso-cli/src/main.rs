@@ -40,6 +40,21 @@ enum Commands {
         /// Path to the .opa archive file
         path: PathBuf,
     },
+    /// Boot the OrangeOS live ISO in QEMU with virtio-gpu
+    Vm {
+        /// Optional path to orangeos-x86_64.iso
+        #[arg(long)]
+        iso: Option<PathBuf>,
+        /// RAM in MB for the QEMU virtual machine
+        #[arg(long, default_value_t = 2048)]
+        ram: u32,
+    },
+    /// Inspect or bridge the qemu-vphone (vresearch101) source tree
+    Vphone {
+        /// Path to the qemu-vphone source directory (e.g. ../ios files)
+        #[arg(long)]
+        source: Option<PathBuf>,
+    },
 }
 
 fn build_wsl_shell_args() -> Vec<String> {
@@ -221,6 +236,98 @@ fn cmd_install(path: &PathBuf) -> i32 {
     }
 }
 
+fn find_qemu_binary() -> Option<(PathBuf, Option<PathBuf>)> {
+    let mut candidates = vec![
+        PathBuf::from(r"C:\Users\jojin\qemu\qemu-system-x86_64.exe"),
+        PathBuf::from(r"C:\Program Files\qemu\qemu-system-x86_64.exe"),
+    ];
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        candidates.insert(0, PathBuf::from(profile).join("qemu").join("qemu-system-x86_64.exe"));
+    }
+    for exe in candidates {
+        if exe.exists() {
+            let share = exe.parent().map(|p| p.join("share")).filter(|s| s.is_dir());
+            return Some((exe, share));
+        }
+    }
+    if Command::new("qemu-system-x86_64").arg("--version").output().is_ok() {
+        return Some((PathBuf::from("qemu-system-x86_64"), None));
+    }
+    None
+}
+
+fn cmd_vm(iso: Option<&PathBuf>, ram: u32) -> i32 {
+    let iso_path = iso
+        .cloned()
+        .or_else(|| {
+            let p = PathBuf::from("dist").join("orangeos-x86_64.iso");
+            p.exists().then_some(p)
+        });
+
+    let Some(iso_path) = iso_path.filter(|p| p.exists()) else {
+        eprintln!("[wso] Could not find dist/orangeos-x86_64.iso. Pass `--iso <path>` or download from GitHub Releases.");
+        return 1;
+    };
+
+    let Some((qemu_exe, share_dir)) = find_qemu_binary() else {
+        eprintln!("[wso] QEMU (qemu-system-x86_64) not found. Install QEMU or extract it to %USERPROFILE%\\qemu.");
+        return 1;
+    };
+
+    println!("[wso] Booting {} in QEMU ({ram} MB RAM, virtio-gpu)...", iso_path.display());
+    let mut cmd = Command::new(&qemu_exe);
+    if let Some(share) = share_dir {
+        cmd.arg("-L").arg(share);
+    }
+    cmd.args([
+        "-m",
+        &ram.to_string(),
+        "-smp",
+        "2",
+        "-cdrom",
+        &iso_path.to_string_lossy(),
+        "-vga",
+        "virtio",
+        "-display",
+        "sdl",
+        "-usb",
+        "-device",
+        "usb-tablet",
+    ]);
+
+    match cmd.spawn() {
+        Ok(_) => 0,
+        Err(err) => {
+            eprintln!("[wso] Failed to launch QEMU: {err}");
+            1
+        }
+    }
+}
+
+fn cmd_vphone(source: Option<&PathBuf>) -> i32 {
+    let src_dir = source.cloned().unwrap_or_else(|| {
+        let p1 = PathBuf::from("..").join("ios files");
+        if p1.is_dir() {
+            p1
+        } else {
+            PathBuf::from("ios files")
+        }
+    });
+
+    if !src_dir.is_dir() {
+        eprintln!("[wso] qemu-vphone source directory not found at {}", src_dir.display());
+        return 1;
+    }
+
+    let version = std::fs::read_to_string(src_dir.join("VERSION"))
+        .unwrap_or_else(|_| "unknown".to_string());
+    println!("[wso] Found qemu-vphone source: {} (VERSION: {})", src_dir.display(), version.trim());
+    println!("[wso] Target machine: -M vresearch101 (Apple GXF + apple-gfx-mmio / reims-vgpu)");
+    println!("[wso] Note: qemu-vphone requires building with Meson/Ninja on a Linux x86_64 host");
+    println!("      and a user-supplied iOS firmware (.ipsw). Use `wso vm` to boot OrangeOS directly.");
+    0
+}
+
 fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
@@ -228,6 +335,8 @@ fn main() {
         Commands::Shell => cmd_shell(),
         Commands::Run { app } => cmd_run(&app),
         Commands::Install { path } => cmd_install(&path),
+        Commands::Vm { iso, ram } => cmd_vm(iso.as_ref(), ram),
+        Commands::Vphone { source } => cmd_vphone(source.as_ref()),
     };
     std::process::exit(code);
 }
@@ -255,6 +364,15 @@ mod tests {
             Commands::Install { path } => assert_eq!(path, PathBuf::from("demo.opa")),
             _ => panic!("expected Install"),
         }
+
+        let c5 = Cli::try_parse_from(["wso", "vm", "--ram", "4096"]).unwrap();
+        match c5.command {
+            Commands::Vm { ram, .. } => assert_eq!(ram, 4096),
+            _ => panic!("expected Vm"),
+        }
+
+        let c6 = Cli::try_parse_from(["wso", "vphone"]).unwrap();
+        assert!(matches!(c6.command, Commands::Vphone { .. }));
     }
 
     #[test]
