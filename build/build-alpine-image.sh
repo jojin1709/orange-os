@@ -58,11 +58,12 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
     linux-lts openrc alpine-base eudev udev-init-scripts \
     seatd libinput mesa-dri-gallium mesa-egl libdrm \
     grub grub-bios grub-efi xorriso squashfs-tools mkinitfs \
-    rust cargo musl-dev pkgconfig \
-    wayland-dev libxkbcommon-dev eudev-dev libinput-dev seatd-dev \
+    rust cargo build-base pkgconfig \
+    wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev
 
   cd /src/orangeos-system
+  export RUSTFLAGS="-C target-feature=-crt-static"
   cargo build --release --bin orange-compositor --bin orange-shell --bin opa
   install -m 0755 target/release/orange-compositor /usr/local/bin/orange-compositor
   install -m 0755 target/release/orange-shell /usr/local/bin/orange-shell
