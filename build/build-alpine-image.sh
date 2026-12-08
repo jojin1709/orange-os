@@ -58,9 +58,12 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
     linux-lts openrc alpine-base eudev udev-init-scripts \
     seatd libinput mesa-dri-gallium mesa-egl libdrm \
     grub grub-bios grub-efi xorriso squashfs-tools mkinitfs \
-    rust cargo build-base pkgconfig \
+    curl build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev
+
+  curl --proto "=https" --tlsv1.2 -fsSL https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+  export PATH="/root/.cargo/bin:$PATH"
 
   cd /src/orangeos-system
   export RUSTFLAGS="-C target-feature=-crt-static"
@@ -69,8 +72,8 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   install -m 0755 target/release/orange-shell /usr/local/bin/orange-shell
   install -m 0755 target/release/opa /usr/local/bin/opa
 
-  # Clean build artifacts from rootfs to keep ISO and WSL tarball lean
-  rm -rf /src/orangeos-system/target /root/.cargo
+  # Clean build artifacts & toolchain from rootfs to keep ISO and WSL tarball lean
+  rm -rf /src/orangeos-system/target /root/.cargo /root/.rustup
 '
 
 echo "[5/6] Configuring OpenRC auto-login, seatd, udev & OrangeOS boot service..."
