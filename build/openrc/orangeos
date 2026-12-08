@@ -23,6 +23,8 @@ start_pre() {
     # Automatic software GL fallback if no hardware DRI device is present
     if [ ! -e /dev/dri/card0 ] && [ ! -e /dev/dri/renderD128 ]; then
         export LIBGL_ALWAYS_SOFTWARE=1
-        export SLINT_BACKEND=winit-software
+        export SLINT_BACKEND=linuxkms-software
+    else
+        export SLINT_BACKEND=linuxkms
     fi
 }

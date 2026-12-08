@@ -8,5 +8,8 @@ license.workspace = true
 opa-packager = { path = "../opa-packager" }
 slint = "1.19"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+slint = { version = "1.19", features = ["backend-linuxkms", "renderer-software"] }
+
 [build-dependencies]
 slint-build = "1.19"

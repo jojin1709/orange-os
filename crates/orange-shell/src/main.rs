@@ -57,6 +57,17 @@ fn create_shell_with_fallback() -> Result<OrangeShellWindow, slint::PlatformErro
             eprintln!("[orange-shell] GPU backend init failed ({first_err}); retrying with software renderer...");
             unsafe {
                 std::env::set_var("LIBGL_ALWAYS_SOFTWARE", "1");
+                #[cfg(target_os = "linux")]
+                {
+                    if std::env::var_os("WAYLAND_DISPLAY").is_none()
+                        && std::env::var_os("DISPLAY").is_none()
+                    {
+                        std::env::set_var("SLINT_BACKEND", "linuxkms-software");
+                    } else {
+                        std::env::set_var("SLINT_BACKEND", "winit-software");
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
                 std::env::set_var("SLINT_BACKEND", "winit-software");
             }
             OrangeShellWindow::new()

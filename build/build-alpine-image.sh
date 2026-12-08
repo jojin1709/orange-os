@@ -86,6 +86,10 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add seatd default
   rc-update add orangeos default
   mkdir -p /root/.local/share/orangeos/apps
+
+  # Ensure kernel initramfs always finds /init and loads GPU + USB tablet drivers
+  ln -sf /sbin/init /init
+  printf "drm\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
 '
 
 echo "[6/6] Exporting dist/orangeos-wsl.tar.gz and dist/orangeos-x86_64.iso..."
