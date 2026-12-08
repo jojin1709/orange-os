@@ -1,0 +1,12 @@
+[package]
+name = "orange-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+opa-packager = { path = "../opa-packager" }
+slint = "1.19"
+
+[build-dependencies]
+slint-build = "1.19"

@@ -1,0 +1,28 @@
+#!/sbin/openrc-run
+# OpenRC service to start the OrangeOS Wayland compositor and Slint shell
+
+name="orangeos"
+description="OrangeOS Wayland Compositor and Native Shell"
+command="/usr/local/bin/orange-compositor"
+command_args="--drm"
+command_background="yes"
+pidfile="/run/orangeos.pid"
+
+depend() {
+    need seatd udev
+    after modules
+}
+
+start_pre() {
+    mkdir -p /run/user/0
+    chmod 0700 /run/user/0
+    export XDG_RUNTIME_DIR=/run/user/0
+    export LIBSEAT_BACKEND=seatd
+    export ORANGEOS_FULLSCREEN=1
+
+    # Automatic software GL fallback if no hardware DRI device is present
+    if [ ! -e /dev/dri/card0 ] && [ ! -e /dev/dri/renderD128 ]; then
+        export LIBGL_ALWAYS_SOFTWARE=1
+        export SLINT_BACKEND=winit-software
+    fi
+}

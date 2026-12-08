@@ -1,0 +1,43 @@
+name: Build OrangeOS ISO & WSL Rootfs
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-alpine-image:
+    name: Build orangeos-x86_64.iso & orangeos-wsl.tar.gz
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Alpine rootfs, WSL tarball, and bootable ISO
+        run: |
+          docker run --rm --privileged \
+            -v "${{ github.workspace }}:/work" \
+            -w /work \
+            alpine:3.21 \
+            sh -c "apk add --no-cache bash curl tar gzip cpio xorriso grub grub-bios grub-efi && bash build/build-alpine-image.sh"
+
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: orangeos-x86_64-artifacts
+          path: |
+            dist/orangeos-x86_64.iso
+            dist/orangeos-wsl.tar.gz
+
+      - name: Attach artifacts to GitHub Release (on v* tag)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/orangeos-x86_64.iso
+            dist/orangeos-wsl.tar.gz

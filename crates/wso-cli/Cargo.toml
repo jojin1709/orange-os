@@ -1,0 +1,13 @@
+[package]
+name = "wso-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wso"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+opa-packager = { path = "../opa-packager" }

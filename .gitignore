@@ -1,0 +1,7 @@
+target/
+dist/
+*.iso
+*.tar.gz
+*.opa
+.DS_Store
+Thumbs.db

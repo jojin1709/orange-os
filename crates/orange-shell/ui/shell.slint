@@ -1,0 +1,881 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { OrangeTheme } from "theme.slint";
+
+export struct StoreItemData {
+    id: string,
+    name: string,
+    subtitle: string,
+    kind: string,
+    version: string,
+    installed: bool,
+}
+
+export struct InstalledAppData {
+    package-id: string,
+    name: string,
+    glyph: string,
+    runtime: string,
+}
+
+component SquircleIcon inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <color> bg-top: #ff9a3c;
+    in property <color> bg-bottom: #ff5e1a;
+    in property <bool> show-label: true;
+    callback tapped();
+
+    width: 68px;
+    height: show-label ? 84px : 56px;
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 6px;
+
+        icon-box := Rectangle {
+            width: 56px;
+            height: 56px;
+            x: (parent.width - self.width) / 2;
+            border-radius: OrangeTheme.squircle-radius;
+            background: @linear-gradient(145deg, bg-top 0%, bg-bottom 100%);
+            border-width: 1px;
+            border-color: #ffffff30;
+
+            Text {
+                text: glyph;
+                color: #ffffff;
+                font-size: 22px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.tapped(); }
+            }
+        }
+
+        if show-label: Text {
+            text: label;
+            color: OrangeTheme.text-primary;
+            font-size: 11px;
+            font-weight: 500;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component ControlTile inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> active: false;
+    callback toggled();
+
+    height: 70px;
+    border-radius: 18px;
+    background: active ? #ff7a1a50 : #ffffff18;
+    border-width: 1px;
+    border-color: active ? #ff9a3c : #ffffff24;
+    animate background { duration: 180ms; }
+
+    VerticalLayout {
+        padding: 12px;
+        alignment: center;
+        spacing: 3px;
+
+        Text {
+            text: title;
+            color: OrangeTheme.text-primary;
+            font-size: 13px;
+            font-weight: 700;
+        }
+        Text {
+            text: subtitle;
+            color: OrangeTheme.text-muted;
+            font-size: 11px;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+export component OrangeShellWindow inherits Window {
+    title: "OrangeOS Shell";
+    width: 412px;
+    height: 860px;
+    background: OrangeTheme.obsidian;
+
+    in-out property <bool> locked: true;
+    in-out property <bool> control-center-open: false;
+    in-out property <string> active-app: "home"; // "home" | "store" | "settings" | "notes"
+    in-out property <bool> dark-mode: true;
+    in-out property <bool> safe-area-guides: false;
+    in-out property <bool> wifi-enabled: true;
+    in-out property <bool> bluetooth-enabled: true;
+    in-out property <string> clock-text: "9:41";
+    in-out property <string> date-text: "OrangeOS 1.0";
+    in-out property <string> status-toast: "";
+    in-out property <[StoreItemData]> store-items: [];
+    in-out property <[InstalledAppData]> installed-apps: [];
+    in-out property <[string]> notes: [
+        "Welcome to OrangeOS native Slint shell",
+        "4-column squircle grid + frosted dock",
+        "Swipe down top-right for Control Center"
+    ];
+
+    callback store-action(string);
+    callback add-note(string);
+    callback launch-compositor-app(string);
+
+    // Wallpaper background
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        background: dark-mode
+            ? @linear-gradient(155deg, #2e1508 0%, #141320 48%, #090a0f 100%)
+            : @linear-gradient(155deg, #ffd6b5 0%, #f3e8ff 52%, #e2e8f0 100%);
+        animate background { duration: 260ms; }
+
+        // Sunset ambient glow orb
+        Rectangle {
+            x: 160px;
+            y: -40px;
+            width: 280px;
+            height: 280px;
+            border-radius: 140px;
+            background: @radial-gradient(circle, #ff7a1a44 0%, #ff7a1a00 70%);
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Home Screen (4-column squircle grid + frosted dock)
+    // -----------------------------------------------------------------
+    VerticalLayout {
+        padding-top: 66px;
+        padding-left: 20px;
+        padding-right: 20px;
+        padding-bottom: 24px;
+        spacing: 18px;
+
+        // Top greeting header
+        HorizontalLayout {
+            alignment: space-between;
+            Text {
+                text: "OrangeOS";
+                color: dark-mode ? OrangeTheme.text-primary : #111827;
+                font-size: 20px;
+                font-weight: 800;
+            }
+            Rectangle {
+                height: 24px;
+                border-radius: 12px;
+                background: #ffffff1a;
+                border-width: 1px;
+                border-color: #ffffff28;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    alignment: center;
+                    Text {
+                        text: "Wayland Native";
+                        color: OrangeTheme.sunset-amber;
+                        font-size: 11px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        // 4-Column Squircle App Grid
+        VerticalLayout {
+            spacing: 16px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                SquircleIcon {
+                    label: "Orange Store";
+                    glyph: "S";
+                    bg-top: #ff9a3c;
+                    bg-bottom: #ff5e1a;
+                    tapped => { root.active-app = "store"; }
+                }
+                SquircleIcon {
+                    label: "Settings";
+                    glyph: "⚙";
+                    bg-top: #4b5563;
+                    bg-bottom: #1f2937;
+                    tapped => { root.active-app = "settings"; }
+                }
+                SquircleIcon {
+                    label: "Citrus Notes";
+                    glyph: "N";
+                    bg-top: #fbbf24;
+                    bg-bottom: #d97706;
+                    tapped => { root.active-app = "notes"; }
+                }
+                SquircleIcon {
+                    label: "Terminal";
+                    glyph: ">_";
+                    bg-top: #334155;
+                    bg-bottom: #0f172a;
+                    tapped => { root.launch-compositor-app("orange-term"); }
+                }
+            }
+
+            HorizontalLayout {
+                alignment: space-between;
+                SquircleIcon {
+                    label: "Expo Bridge";
+                    glyph: "⚡";
+                    bg-top: #6366f1;
+                    bg-bottom: #4338ca;
+                    tapped => { root.launch-compositor-app("expo-go-apk"); }
+                }
+                SquircleIcon {
+                    label: "Files";
+                    glyph: "F";
+                    bg-top: #38bdf8;
+                    bg-bottom: #0284c7;
+                    tapped => { root.status-toast = "Files: /home/orange"; }
+                }
+                SquircleIcon {
+                    label: "Monitor";
+                    glyph: "M";
+                    bg-top: #34d399;
+                    bg-bottom: #059669;
+                    tapped => { root.status-toast = "GPU: Slint Native"; }
+                }
+                SquircleIcon {
+                    label: "Control";
+                    glyph: "☰";
+                    bg-top: #f472b6;
+                    bg-bottom: #db2777;
+                    tapped => { root.control-center-open = true; }
+                }
+            }
+        }
+
+        // Dynamically installed .opa apps from local registry
+        if installed-apps.length > 0: VerticalLayout {
+            spacing: 8px;
+            Text {
+                text: "Installed (.opa)";
+                color: dark-mode ? OrangeTheme.text-muted : #4b5563;
+                font-size: 11px;
+                font-weight: 700;
+            }
+            HorizontalLayout {
+                alignment: start;
+                spacing: 14px;
+                for app in installed-apps: SquircleIcon {
+                    label: app.name;
+                    glyph: app.glyph;
+                    bg-top: #ff9a3c;
+                    bg-bottom: #c2410c;
+                    tapped => { root.launch-compositor-app(app.package-id); }
+                }
+            }
+        }
+
+        if status-toast != "": Rectangle {
+            height: 34px;
+            border-radius: 12px;
+            background: #0b0c12cc;
+            border-width: 1px;
+            border-color: #ff9a3c66;
+            Text {
+                text: status-toast;
+                color: OrangeTheme.sunset-amber;
+                font-size: 12px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        Rectangle { vertical-stretch: 1; }
+
+        // Frosted Bottom Dock
+        Rectangle {
+            height: 76px;
+            border-radius: 26px;
+            background: #ffffff1a;
+            border-width: 1px;
+            border-color: #ffffff28;
+
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                alignment: space-between;
+                y: 10px;
+
+                SquircleIcon {
+                    show-label: false;
+                    glyph: "S";
+                    bg-top: #ff9a3c;
+                    bg-bottom: #ff5e1a;
+                    tapped => { root.active-app = "store"; }
+                }
+                SquircleIcon {
+                    show-label: false;
+                    glyph: "N";
+                    bg-top: #fbbf24;
+                    bg-bottom: #d97706;
+                    tapped => { root.active-app = "notes"; }
+                }
+                SquircleIcon {
+                    show-label: false;
+                    glyph: "⚙";
+                    bg-top: #4b5563;
+                    bg-bottom: #1f2937;
+                    tapped => { root.active-app = "settings"; }
+                }
+                SquircleIcon {
+                    show-label: false;
+                    glyph: ">_";
+                    bg-top: #334155;
+                    bg-bottom: #0f172a;
+                    tapped => { root.launch-compositor-app("orange-term"); }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Active Built-In Apps (Orange Store / Settings / Citrus Notes)
+    // -----------------------------------------------------------------
+    if active-app != "home": Rectangle {
+        width: 100%;
+        height: 100%;
+        background: OrangeTheme.obsidian-elevated;
+
+        VerticalLayout {
+            padding-top: 60px;
+            padding-left: 18px;
+            padding-right: 18px;
+            padding-bottom: 42px;
+            spacing: 14px;
+
+            // App Nav Bar
+            HorizontalLayout {
+                alignment: space-between;
+                Rectangle {
+                    width: 68px;
+                    height: 30px;
+                    border-radius: 15px;
+                    background: #ffffff18;
+                    Text {
+                        text: "← Home";
+                        color: OrangeTheme.sunset-amber;
+                        font-size: 12px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.active-app = "home"; }
+                    }
+                }
+                Text {
+                    text: active-app == "store" ? "Orange Store"
+                        : active-app == "settings" ? "Orange Settings"
+                        : "Citrus Notes";
+                    color: OrangeTheme.text-primary;
+                    font-size: 16px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+                Rectangle { width: 68px; }
+            }
+
+            // Orange Store View
+            if active-app == "store": ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 10px;
+                    for item in store-items: Rectangle {
+                        height: 82px;
+                        border-radius: 16px;
+                        background: #ffffff10;
+                        border-width: 1px;
+                        border-color: #ffffff1e;
+
+                        HorizontalLayout {
+                            padding: 12px;
+                            spacing: 12px;
+                            alignment: space-between;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: item.name;
+                                    color: OrangeTheme.text-primary;
+                                    font-size: 14px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: item.subtitle;
+                                    color: OrangeTheme.text-muted;
+                                    font-size: 11.5px;
+                                }
+                                Text {
+                                    text: item.kind + " • v" + item.version;
+                                    color: OrangeTheme.sunset-amber;
+                                    font-size: 10.5px;
+                                    font-weight: 600;
+                                }
+                            }
+
+                            Rectangle {
+                                width: 76px;
+                                height: 32px;
+                                y: 13px;
+                                border-radius: 16px;
+                                background: item.installed ? #4ade8030 : OrangeTheme.sunset-orange;
+                                border-width: item.installed ? 1px : 0px;
+                                border-color: #4ade80;
+
+                                Text {
+                                    text: item.installed ? "Open" : "Get";
+                                    color: item.installed ? #4ade80 : #111111;
+                                    font-size: 12px;
+                                    font-weight: 700;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.store-action(item.id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Orange Settings View
+            if active-app == "settings": VerticalLayout {
+                spacing: 10px;
+                ControlTile {
+                    title: "Appearance Theme";
+                    subtitle: dark-mode ? "Obsidian Dark Active" : "Warm Light Active";
+                    active: dark-mode;
+                    toggled => { root.dark-mode = !root.dark-mode; }
+                }
+                ControlTile {
+                    title: "Safe-Area Redlines";
+                    subtitle: safe-area-guides ? "Overlay Guides Visible" : "Overlay Guides Hidden";
+                    active: safe-area-guides;
+                    toggled => { root.safe-area-guides = !root.safe-area-guides; }
+                }
+                ControlTile {
+                    title: "Lock Screen";
+                    subtitle: "Return to OrangeOS Lock Screen";
+                    active: false;
+                    toggled => {
+                        root.active-app = "home";
+                        root.locked = true;
+                    }
+                }
+                Rectangle {
+                    height: 92px;
+                    border-radius: 16px;
+                    background: #ffffff0e;
+                    border-width: 1px;
+                    border-color: #ffffff1c;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 4px;
+                        Text {
+                            text: "System Architecture";
+                            color: OrangeTheme.text-primary;
+                            font-size: 13px;
+                            font-weight: 700;
+                        }
+                        Text {
+                            text: "Shell: Slint Native GPU (100% Rust)\nCompositor: orange-compositor (Smithay DRM/Nested)\nBridge: WSO (Windows Subsystem for OrangeOS)";
+                            color: OrangeTheme.text-muted;
+                            font-size: 11.5px;
+                        }
+                    }
+                }
+            }
+
+            // Citrus Notes View
+            if active-app == "notes": VerticalLayout {
+                spacing: 10px;
+                vertical-stretch: 1;
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        spacing: 8px;
+                        for note in notes: Rectangle {
+                            height: 52px;
+                            border-radius: 14px;
+                            background: #ff9a3c1a;
+                            border-width: 1px;
+                            border-color: #ff9a3c40;
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                Text {
+                                    text: note;
+                                    color: OrangeTheme.text-primary;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 38px;
+                    note-input := LineEdit {
+                        placeholder-text: "Write a native note...";
+                        horizontal-stretch: 1;
+                        accepted(txt) => {
+                            if txt != "" {
+                                root.add-note(txt);
+                                note-input.text = "";
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 64px;
+                        border-radius: 10px;
+                        background: OrangeTheme.sunset-orange;
+                        Text {
+                            text: "Add";
+                            color: #111111;
+                            font-size: 13px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                if note-input.text != "" {
+                                    root.add-note(note-input.text);
+                                    note-input.text = "";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Safe-Area Guides (Top & Bottom Redlines)
+    // -----------------------------------------------------------------
+    if safe-area-guides: Rectangle {
+        x: 0; y: 0; width: 100%; height: 54px;
+        background: #ff3b3038;
+        border-width: 1px;
+        border-color: #ff453a;
+    }
+    if safe-area-guides: Rectangle {
+        x: 0; y: parent.height - 30px; width: 100%; height: 30px;
+        background: #ff3b3038;
+        border-width: 1px;
+        border-color: #ff453a;
+    }
+
+    // -----------------------------------------------------------------
+    // Top Status Bar + Dynamic Island + Control Center Trigger
+    // -----------------------------------------------------------------
+    Rectangle {
+        x: 0; y: 0; width: 100%; height: 52px;
+
+        // Left Clock
+        Text {
+            x: 24px;
+            y: 16px;
+            text: clock-text;
+            color: (locked || dark-mode || active-app != "home") ? #ffffff : #111827;
+            font-size: 14px;
+            font-weight: 700;
+        }
+
+        // Dynamic Island Pill
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: 10px;
+            width: 122px;
+            height: 34px;
+            border-radius: 17px;
+            background: #070709;
+            border-width: 1px;
+            border-color: #ffffff18;
+        }
+
+        // Right Status Indicators + Control Center Trigger
+        Rectangle {
+            x: parent.width - 118px;
+            y: 8px;
+            width: 104px;
+            height: 38px;
+
+            HorizontalLayout {
+                alignment: end;
+                spacing: 6px;
+                padding-right: 12px;
+                y: 9px;
+
+                Text {
+                    text: wifi-enabled ? "WiFi" : "Off";
+                    color: (locked || dark-mode || active-app != "home") ? #ffffff : #111827;
+                    font-size: 11px;
+                    font-weight: 700;
+                }
+                Rectangle {
+                    width: 24px;
+                    height: 12px;
+                    y: 2px;
+                    border-radius: 3px;
+                    border-width: 1.5px;
+                    border-color: (locked || dark-mode || active-app != "home") ? #ffffffaa : #111827aa;
+                    Rectangle {
+                        x: 2px; y: 2px;
+                        width: 16px; height: 8px;
+                        border-radius: 1.5px;
+                        background: OrangeTheme.success;
+                    }
+                }
+            }
+
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.control-center-open = !root.control-center-open; }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Lock Screen Overlay
+    // -----------------------------------------------------------------
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        y: locked ? 0px : -parent.height;
+        opacity: locked ? 1.0 : 0.0;
+        animate y { duration: 360ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+        animate opacity { duration: 280ms; }
+        background: @linear-gradient(165deg, #331608ee 0%, #0d0e15f5 70%);
+
+        VerticalLayout {
+            padding-top: 86px;
+            padding-bottom: 36px;
+            alignment: space-between;
+
+            VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+
+                Rectangle {
+                    width: 128px;
+                    height: 24px;
+                    x: (parent.width - self.width) / 2;
+                    border-radius: 12px;
+                    background: #ffffff14;
+                    border-width: 1px;
+                    border-color: #ffffff24;
+                    Text {
+                        text: "ORANGEOS 1.0";
+                        color: OrangeTheme.sunset-amber;
+                        font-size: 11px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                Text {
+                    text: clock-text;
+                    color: #ffffff;
+                    font-size: 66px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                }
+
+                Text {
+                    text: date-text;
+                    color: #d1d5db;
+                    font-size: 15px;
+                    font-weight: 500;
+                    horizontal-alignment: center;
+                }
+            }
+
+            Rectangle {
+                width: 220px;
+                height: 40px;
+                x: (parent.width - self.width) / 2;
+                border-radius: 20px;
+                background: #ffffff18;
+                border-width: 1px;
+                border-color: #ffffff2c;
+
+                Text {
+                    text: "Swipe Up or Click to Unlock";
+                    color: #ffffff;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.locked = false; }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Swipe-Down Control Center Overlay
+    // -----------------------------------------------------------------
+    if control-center-open: Rectangle {
+        width: 100%;
+        height: 100%;
+        background: OrangeTheme.glass-dark;
+
+        VerticalLayout {
+            padding-top: 66px;
+            padding-left: 20px;
+            padding-right: 20px;
+            spacing: 14px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "CONTROL CENTER";
+                    color: OrangeTheme.sunset-amber;
+                    font-size: 12px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    width: 60px;
+                    height: 26px;
+                    border-radius: 13px;
+                    background: #ffffff20;
+                    Text {
+                        text: "Done";
+                        color: #ffffff;
+                        font-size: 12px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.control-center-open = false; }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                ControlTile {
+                    horizontal-stretch: 1;
+                    title: "Dark Mode";
+                    subtitle: dark-mode ? "On" : "Off";
+                    active: dark-mode;
+                    toggled => { root.dark-mode = !root.dark-mode; }
+                }
+                ControlTile {
+                    horizontal-stretch: 1;
+                    title: "Safe-Area";
+                    subtitle: safe-area-guides ? "Visible" : "Hidden";
+                    active: safe-area-guides;
+                    toggled => { root.safe-area-guides = !root.safe-area-guides; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                ControlTile {
+                    horizontal-stretch: 1;
+                    title: "Wi-Fi";
+                    subtitle: wifi-enabled ? "Connected" : "Off";
+                    active: wifi-enabled;
+                    toggled => { root.wifi-enabled = !root.wifi-enabled; }
+                }
+                ControlTile {
+                    horizontal-stretch: 1;
+                    title: "Bluetooth";
+                    subtitle: bluetooth-enabled ? "On" : "Off";
+                    active: bluetooth-enabled;
+                    toggled => { root.bluetooth-enabled = !root.bluetooth-enabled; }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 12px;
+                ControlTile {
+                    horizontal-stretch: 1;
+                    title: "Home Screen";
+                    subtitle: "Minimize App";
+                    active: false;
+                    toggled => {
+                        root.active-app = "home";
+                        root.control-center-open = false;
+                    }
+                }
+                ControlTile {
+                    horizontal-stretch: 1;
+                    title: "Lock Device";
+                    subtitle: "Sleep Screen";
+                    active: false;
+                    toggled => {
+                        root.control-center-open = false;
+                        root.locked = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // Bottom Home Indicator Bar (click to go Home)
+    // -----------------------------------------------------------------
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 16px;
+        width: 136px;
+        height: 5px;
+        border-radius: 2.5px;
+        background: #ffffffcc;
+
+        TouchArea {
+            x: -30px; y: -14px;
+            width: 196px; height: 28px;
+            mouse-cursor: pointer;
+            clicked => {
+                if root.locked {
+                    root.locked = false;
+                } else if root.control-center-open {
+                    root.control-center-open = false;
+                } else {
+                    root.active-app = "home";
+                }
+            }
+        }
+    }
+}
