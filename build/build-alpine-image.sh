@@ -56,7 +56,7 @@ echo "[4/7] Installing Alpine kernel, Wayland/DRM stack & building Rust binaries
 chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   apk update
   apk add --no-cache \
-    linux-lts openrc alpine-base eudev udev-init-scripts \
+    linux-lts openrc alpine-base busybox-static eudev udev-init-scripts \
     seatd libinput mesa-dri-gallium mesa-egl libdrm \
     curl build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
@@ -99,16 +99,16 @@ tar --numeric-owner -czf "${DIST_DIR}/orangeos-wsl.tar.gz" -C "${ROOTFS_DIR}" .
 echo "[7/7] Building SquashFS + compact initramfs + bootable GRUB ISO..."
 cp "${ROOTFS_DIR}/boot/vmlinuz-lts" "${ISO_STAGING}/boot/vmlinuz-lts"
 
-# Build compact initramfs with busybox + musl loader + storage/squashfs/overlay modules
+# Build compact initramfs with static busybox + storage/squashfs/overlay modules
 mkdir -p "${INITRD_DIR}"/{bin,sbin,lib,etc,proc,sys,dev,mnt,ro,rw,newroot}
-cp -a "${ROOTFS_DIR}/bin/busybox" "${INITRD_DIR}/bin/busybox"
-cp -a "${ROOTFS_DIR}"/lib/ld-musl-*.so* "${INITRD_DIR}/lib/"
+cp -a "${ROOTFS_DIR}/bin/busybox.static" "${INITRD_DIR}/bin/busybox"
+chmod +x "${INITRD_DIR}/bin/busybox"
 if [[ -d "${ROOTFS_DIR}/lib/modules" ]]; then
   mkdir -p "${INITRD_DIR}/lib/modules"
   cp -a "${ROOTFS_DIR}/lib/modules/"* "${INITRD_DIR}/lib/modules/"
 fi
-for cmd in sh mount umount switch_root mkdir sleep cat ls modprobe depmod insmod; do
-  ln -sf /bin/busybox "${INITRD_DIR}/bin/${cmd}"
+for cmd in sh ash mount umount switch_root mkdir sleep cat ls modprobe depmod insmod uname mdev echo test "["; do
+  ln -sf busybox "${INITRD_DIR}/bin/${cmd}"
 done
 
 cat > "${INITRD_DIR}/init" <<'INITEOF'
@@ -117,6 +117,7 @@ export PATH=/bin:/sbin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
+mdev -s || true
 
 echo "[orangeos-init] Loading storage & filesystem modules..."
 KVER=$(uname -r)
