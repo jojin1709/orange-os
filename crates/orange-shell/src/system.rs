@@ -1,6 +1,8 @@
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone)]
 pub struct FileEntryInfo {
@@ -406,19 +408,24 @@ pub fn read_memory_ratio() -> f32 {
     0.0
 }
 
+const MAX_PREVIEW_BYTES: usize = 4096;
+
 pub fn read_file_preview(path: &Path) -> String {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| path.display().to_string());
-    if path.is_dir() {
-        return format!("Folder: {name}");
-    }
-    let meta = match fs::metadata(path) {
+    let sym_meta = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) => return format!("Cannot inspect {name}: {e}"),
     };
-    let size = format_size(meta.len());
+    if sym_meta.file_type().is_symlink() {
+        return format!("Symlink: {name}\nPreview skipped for symlink");
+    }
+    if sym_meta.is_dir() {
+        return format!("Folder: {name}");
+    }
+    let size = format_size(sym_meta.len());
     let ext = path
         .extension()
         .and_then(|e| e.to_str())
@@ -445,12 +452,33 @@ pub fn read_file_preview(path: &Path) -> String {
     if !is_text {
         return format!("File: {name}\nSize: {size}\nBinary / non-text preview");
     }
-    match fs::read_to_string(path) {
+    let Ok(file) = File::open(path) else {
+        return format!("File: {name}\nSize: {size}\nPermission denied or unreadable");
+    };
+    let mut buf = Vec::with_capacity(MAX_PREVIEW_BYTES + 1);
+    if file
+        .take((MAX_PREVIEW_BYTES + 1) as u64)
+        .read_to_end(&mut buf)
+        .is_err()
+    {
+        return format!("File: {name}\nSize: {size}\n(Error reading preview)");
+    }
+    let truncated = buf.len() > MAX_PREVIEW_BYTES;
+    if truncated {
+        buf.truncate(MAX_PREVIEW_BYTES);
+    }
+    if buf.contains(&0) {
+        return format!("File: {name}\nSize: {size}\nBinary / non-text preview");
+    }
+    match String::from_utf8(buf) {
         Ok(content) => {
-            let snippet: String = content.chars().take(1200).collect();
+            let mut snippet: String = content.chars().take(1200).collect();
+            if truncated || content.chars().count() > 1200 {
+                snippet.push_str("\n...(truncated)");
+            }
             format!("File: {name}\nSize: {size}\n---\n{snippet}")
         }
-        Err(_) => format!("File: {name}\nSize: {size}\n(Unable to decode UTF-8 preview)"),
+        Err(_) => format!("File: {name}\nSize: {size}\nBinary / non-text preview"),
     }
 }
 
@@ -532,15 +560,23 @@ pub fn list_directory_filtered(
         if !q.is_empty() && !name.to_lowercase().contains(&q) {
             continue;
         }
-        let meta = entry.metadata();
-        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
-        let size_bytes = if is_dir {
+        let meta = fs::symlink_metadata(&path);
+        let is_symlink = meta
+            .as_ref()
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        let is_dir = !is_symlink && meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let size_bytes = if is_dir || is_symlink {
             0
         } else {
             meta.as_ref().map(|m| m.len()).unwrap_or(0)
         };
-        let size_label = if is_dir {
+        let size_label = if is_symlink {
+            "Symlink".to_string()
+        } else if is_dir {
             "Folder".to_string()
+        } else if meta.is_err() {
+            "Unreadable".to_string()
         } else {
             format_size(size_bytes)
         };
@@ -569,6 +605,14 @@ pub fn list_directory_filtered(
 }
 
 pub fn run_terminal_command(cwd: &mut PathBuf, input: &str) -> (String, bool) {
+    run_terminal_command_with_timeout(cwd, input, Duration::from_secs(10))
+}
+
+pub fn run_terminal_command_with_timeout(
+    cwd: &mut PathBuf,
+    input: &str,
+    timeout: Duration,
+) -> (String, bool) {
     let trimmed = input.trim();
     if trimmed.is_empty() {
         return (String::new(), false);
@@ -598,39 +642,72 @@ pub fn run_terminal_command(cwd: &mut PathBuf, input: &str) -> (String, bool) {
         );
     }
 
-    let output = {
+    let child_res = {
         #[cfg(windows)]
         {
             Command::new("cmd")
                 .args(["/C", trimmed])
                 .current_dir(&*cwd)
-                .output()
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
         }
         #[cfg(not(windows))]
         {
             Command::new("sh")
                 .args(["-c", trimmed])
                 .current_dir(&*cwd)
-                .output()
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
         }
     };
 
-    match output {
-        Ok(out) => {
-            let mut text = String::from_utf8_lossy(&out.stdout).to_string();
-            let err = String::from_utf8_lossy(&out.stderr);
-            if !err.is_empty() {
-                if !text.is_empty() && !text.ends_with('\n') {
-                    text.push('\n');
+    let mut child = match child_res {
+        Ok(c) => c,
+        Err(e) => return (format!("Failed to execute '{trimmed}': {e}"), false),
+    };
+
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => match child.wait_with_output() {
+                Ok(out) => {
+                    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    if !err.is_empty() {
+                        if !text.is_empty() && !text.ends_with('\n') {
+                            text.push('\n');
+                        }
+                        text.push_str(&err);
+                    }
+                    if text.trim().is_empty() {
+                        text = format!("[exited with {}]", out.status);
+                    }
+                    return (text.trim_end().to_string(), false);
                 }
-                text.push_str(&err);
+                Err(e) => return (format!("Error reading output: {e}"), false),
+            },
+            Ok(None) => {
+                if start.elapsed() >= timeout {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return (
+                        format!(
+                            "Command timed out after {}ms and was terminated.",
+                            timeout.as_millis()
+                        ),
+                        false,
+                    );
+                }
+                std::thread::sleep(Duration::from_millis(25));
             }
-            if text.trim().is_empty() {
-                text = format!("[exited with {}]", out.status);
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return (format!("Process wait error: {e}"), false);
             }
-            (text.trim_end().to_string(), false)
         }
-        Err(e) => (format!("Failed to execute '{trimmed}': {e}"), false),
     }
 }
 
@@ -682,9 +759,43 @@ pub fn load_notes(data_dir: &Path) -> Vec<NoteRecord> {
     ]
 }
 
+fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "missing parent dir".to_string())?;
+    fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+    let tmp = path.with_extension(format!("tmp.{}", std::process::id()));
+    let mut f = File::create(&tmp).map_err(|e| format!("create temp {}: {e}", tmp.display()))?;
+    if let Err(e) = f.write_all(data).and_then(|_| f.sync_all()) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("write temp {}: {e}", tmp.display()));
+    }
+    drop(f);
+    if let Err(e) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!(
+            "rename {} -> {}: {e}",
+            tmp.display(),
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+fn backup_if_corrupt(path: &Path) {
+    if let Ok(bytes) = fs::read(path) {
+        let invalid_utf8 = std::str::from_utf8(&bytes).is_err();
+        let has_nul = bytes.contains(&0);
+        if invalid_utf8 || has_nul {
+            let bak = PathBuf::from(format!("{}.corrupt.bak", path.display()));
+            let _ = fs::copy(path, bak);
+        }
+    }
+}
+
 pub fn save_notes(data_dir: &Path, notes: &[NoteRecord]) {
-    let _ = fs::create_dir_all(data_dir);
     let path = data_dir.join("notes.txt");
+    backup_if_corrupt(&path);
     let lines: Vec<String> = notes
         .iter()
         .map(|n| {
@@ -694,7 +805,7 @@ pub fn save_notes(data_dir: &Path, notes: &[NoteRecord]) {
             format!("{cat}|{pin}|{txt}")
         })
         .collect();
-    let _ = fs::write(path, lines.join("\n"));
+    let _ = atomic_write(&path, lines.join("\n").as_bytes());
 }
 
 pub fn load_settings(data_dir: &Path) -> ShellSettings {
@@ -723,8 +834,8 @@ pub fn load_settings(data_dir: &Path) -> ShellSettings {
 }
 
 pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
-    let _ = fs::create_dir_all(data_dir);
     let path = data_dir.join("settings.conf");
+    backup_if_corrupt(&path);
     let content = format!(
         "user_name={}\nwallpaper_id={}\naccent_id={}\nslate_theme={}\ntext_scale={:.2}\nreduced_motion={}\nwifi_enabled={}\nbluetooth_enabled={}\nbrightness={:.2}\nvolume={:.2}\n",
         s.user_name.replace(['\r', '\n'], ""),
@@ -738,7 +849,7 @@ pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
         s.brightness,
         s.volume
     );
-    let _ = fs::write(path, content);
+    let _ = atomic_write(&path, content.as_bytes());
 }
 
 #[cfg(test)]
@@ -821,5 +932,79 @@ mod tests {
     fn file_preview_shows_basename_only() {
         let p = read_file_preview(Path::new("Cargo.toml"));
         assert!(p.starts_with("File: Cargo.toml\n"));
+    }
+
+    #[test]
+    fn terminal_timeout_kills_runaway_child_process() {
+        let mut cwd = std::env::temp_dir();
+        #[cfg(windows)]
+        let cmd = "ping -n 10 127.0.0.1 >nul";
+        #[cfg(not(windows))]
+        let cmd = "sleep 10";
+        let start = std::time::Instant::now();
+        let (out, cleared) =
+            run_terminal_command_with_timeout(&mut cwd, cmd, std::time::Duration::from_millis(250));
+        assert!(!cleared);
+        assert!(out.contains("timed out") || out.contains("terminated"));
+        assert!(start.elapsed() < std::time::Duration::from_secs(3));
+    }
+
+    #[test]
+    fn file_preview_caps_large_files_and_detects_binary_nul() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_preview_sec_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let large_log = tmp.join("huge.log");
+        fs::write(&large_log, "A".repeat(32_768)).unwrap();
+        let preview = read_file_preview(&large_log);
+        assert!(preview.len() < 4096);
+        assert!(preview.contains("truncated"));
+
+        let bin_txt = tmp.join("fake.txt");
+        fs::write(&bin_txt, b"hello\x00world\x00binary").unwrap();
+        let bin_preview = read_file_preview(&bin_txt);
+        assert!(bin_preview.contains("Binary"));
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn corrupt_settings_and_notes_are_backed_up_not_wiped() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_corrupt_sec_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        fs::write(
+            tmp.join("settings.conf"),
+            b"\xFF\xFE\x00corrupt_binary_settings",
+        )
+        .unwrap();
+        let _s = load_settings(&tmp);
+        save_settings(&tmp, &ShellSettings::default());
+        assert!(tmp.join("settings.conf.corrupt.bak").exists());
+
+        fs::write(tmp.join("notes.txt"), b"\xFF\xFE\x00corrupt_binary_notes").unwrap();
+        let _n = load_notes(&tmp);
+        save_notes(
+            &tmp,
+            &[NoteRecord {
+                category: "General".into(),
+                pinned: false,
+                text: "New".into(),
+            }],
+        );
+        assert!(tmp.join("notes.txt.corrupt.bak").exists());
+
+        // Failed atomic_write to an invalid target must not destroy existing valid file
+        let valid_file = tmp.join("valid.txt");
+        fs::write(&valid_file, b"keep-me").unwrap();
+        let bad_target = tmp.join("nonexistent_dir").join("file.txt");
+        // Make nonexistent_dir a regular file so create_dir_all fails
+        fs::write(tmp.join("nonexistent_dir"), b"blocker").unwrap();
+        assert!(atomic_write(&bad_target, b"overwrite").is_err());
+        assert_eq!(fs::read(&valid_file).unwrap(), b"keep-me");
+
+        let _ = fs::remove_dir_all(&tmp);
     }
 }

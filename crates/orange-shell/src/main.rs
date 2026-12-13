@@ -939,22 +939,43 @@ fn main() -> Result<(), slint::PlatformError> {
                 h.push(cmd_str.clone());
                 *idx_ref.borrow_mut() = h.len();
             }
-            let (out, cleared) =
-                system::run_terminal_command(&mut cwd_ref.borrow_mut(), cmd.as_str());
-            if let Some(ui) = ui_weak.upgrade() {
-                ui.set_terminal_cwd(cwd_ref.borrow().to_string_lossy().to_string().into());
-                if cleared {
-                    ui.set_terminal_output("".into());
-                } else {
-                    let prev = ui.get_terminal_output().to_string();
-                    let next = if prev.is_empty() {
-                        format!("$ {cmd}\n{out}")
+            let trimmed = cmd_str.trim();
+            if trimmed == "clear" || trimmed == "cls" || trimmed.starts_with("cd ") {
+                let (out, cleared) =
+                    system::run_terminal_command(&mut cwd_ref.borrow_mut(), trimmed);
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_terminal_cwd(cwd_ref.borrow().to_string_lossy().to_string().into());
+                    if cleared {
+                        ui.set_terminal_output("".into());
                     } else {
-                        format!("{prev}\n\n$ {cmd}\n{out}")
-                    };
-                    ui.set_terminal_output(next.into());
+                        let prev = ui.get_terminal_output().to_string();
+                        let next = if prev.is_empty() {
+                            format!("$ {cmd_str}\n{out}")
+                        } else {
+                            format!("{prev}\n\n$ {cmd_str}\n{out}")
+                        };
+                        ui.set_terminal_output(next.into());
+                    }
                 }
+                return;
             }
+
+            let mut cwd_copy = cwd_ref.borrow().clone();
+            let ui_weak_bg = ui_weak.clone();
+            std::thread::spawn(move || {
+                let (out, _cleared) = system::run_terminal_command(&mut cwd_copy, &cmd_str);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = ui_weak_bg.upgrade() {
+                        let prev = ui.get_terminal_output().to_string();
+                        let next = if prev.is_empty() {
+                            format!("$ {cmd_str}\n{out}")
+                        } else {
+                            format!("{prev}\n\n$ {cmd_str}\n{out}")
+                        };
+                        ui.set_terminal_output(next.into());
+                    }
+                });
+            });
         });
     }
     {

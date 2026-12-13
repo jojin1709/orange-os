@@ -1,5 +1,6 @@
 //! Orange Package Archive (`.opa`) manifest, packager, inspector, and installer.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -65,13 +66,42 @@ pub fn app_registry_dir() -> PathBuf {
     }
 }
 
-fn validate_package_id(package_id: &str) -> Result<(), String> {
+pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
+pub const DEFAULT_MAX_EXTRACTED_BYTES: u64 = 64 * 1024 * 1024;
+pub const DEFAULT_MAX_FILE_COUNT: usize = 256;
+
+pub fn validate_package_id(package_id: &str) -> Result<(), String> {
     if package_id.is_empty()
+        || package_id.len() > 128
+        || package_id.starts_with('.')
+        || package_id.ends_with('.')
         || package_id.contains("..")
-        || package_id.contains('/')
-        || package_id.contains('\\')
+        || !package_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
     {
         return Err(format!("invalid package_id '{package_id}'"));
+    }
+    Ok(())
+}
+
+pub fn validate_entrypoint(entrypoint: &str) -> Result<(), String> {
+    if entrypoint.is_empty()
+        || entrypoint.starts_with('/')
+        || entrypoint.starts_with('\\')
+        || entrypoint.contains(':')
+        || entrypoint.chars().any(|c| c.is_control())
+    {
+        return Err(format!("invalid entrypoint '{entrypoint}'"));
+    }
+    let normalized = entrypoint.replace('\\', "/");
+    if Path::new(&normalized).components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return Err(format!("unsafe entrypoint path '{entrypoint}'"));
     }
     Ok(())
 }
@@ -141,11 +171,17 @@ pub fn inspect_opa(opa_path: &Path) -> Result<OpaManifest, String> {
         .map_err(|_| "archive missing manifest.toml".to_string())?;
     let mut buf = String::new();
     entry
+        .by_ref()
+        .take(MAX_MANIFEST_BYTES + 1)
         .read_to_string(&mut buf)
         .map_err(|e| format!("read manifest.toml: {e}"))?;
+    if buf.len() as u64 > MAX_MANIFEST_BYTES {
+        return Err("manifest.toml exceeds size limit".to_string());
+    }
     let manifest: OpaManifest =
         toml::from_str(&buf).map_err(|e| format!("invalid manifest.toml: {e}"))?;
     validate_package_id(&manifest.package_id)?;
+    validate_entrypoint(&manifest.entrypoint)?;
     Ok(manifest)
 }
 
@@ -159,6 +195,15 @@ pub fn install_opa_to(
     opa_path: &Path,
     registry_root: &Path,
 ) -> Result<(OpaManifest, PathBuf), String> {
+    install_opa_to_with_limit(opa_path, registry_root, DEFAULT_MAX_EXTRACTED_BYTES)
+}
+
+/// Installs an `.opa` archive into `registry_root/<package_id>/` enforcing `max_extracted_bytes`.
+pub fn install_opa_to_with_limit(
+    opa_path: &Path,
+    registry_root: &Path,
+    max_extracted_bytes: u64,
+) -> Result<(OpaManifest, PathBuf), String> {
     let manifest = inspect_opa(opa_path)?;
     let target_dir = registry_root.join(&manifest.package_id);
     if target_dir.exists() {
@@ -167,39 +212,91 @@ pub fn install_opa_to(
     fs::create_dir_all(&target_dir)
         .map_err(|e| format!("create install dir {}: {e}", target_dir.display()))?;
 
-    let file = File::open(opa_path).map_err(|e| format!("open {}: {e}", opa_path.display()))?;
-    let mut archive = ZipArchive::new(file).map_err(|e| format!("invalid .opa archive: {e}"))?;
-
-    for idx in 0..archive.len() {
-        let mut entry = archive
-            .by_index(idx)
-            .map_err(|e| format!("zip entry {idx}: {e}"))?;
-        let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
-            return Err("unsafe path in .opa archive".to_string());
-        };
-        if rel_path.components().any(|c| {
-            matches!(
-                c,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        }) {
-            return Err("unsafe path traversal in .opa archive".to_string());
+    let result = (|| -> Result<(), String> {
+        let file = File::open(opa_path).map_err(|e| format!("open {}: {e}", opa_path.display()))?;
+        let mut archive =
+            ZipArchive::new(file).map_err(|e| format!("invalid .opa archive: {e}"))?;
+        if archive.len() > DEFAULT_MAX_FILE_COUNT {
+            return Err(format!(
+                ".opa archive exceeds file count limit ({} > {DEFAULT_MAX_FILE_COUNT})",
+                archive.len()
+            ));
         }
+        let mut seen_paths = HashSet::new();
+        let mut total_written: u64 = 0;
 
-        let out_path = target_dir.join(&rel_path);
-        if entry.is_dir() {
-            fs::create_dir_all(&out_path)
-                .map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
-        } else {
-            if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+        for idx in 0..archive.len() {
+            let mut entry = archive
+                .by_index(idx)
+                .map_err(|e| format!("zip entry {idx}: {e}"))?;
+
+            let raw_name = entry
+                .name()
+                .map_err(|e| format!("invalid entry name in .opa archive: {e}"))?
+                .into_owned();
+            if raw_name.starts_with('/')
+                || raw_name.starts_with('\\')
+                || raw_name.contains(':')
+                || raw_name.contains("..")
+            {
+                return Err(format!("unsafe entry path '{raw_name}' in .opa archive"));
             }
-            let mut out_file = File::create(&out_path)
-                .map_err(|e| format!("create {}: {e}", out_path.display()))?;
-            std::io::copy(&mut entry, &mut out_file)
-                .map_err(|e| format!("extract {}: {e}", out_path.display()))?;
+
+            if entry.is_symlink()
+                || entry
+                    .unix_mode()
+                    .map(|m| (m & 0o170000) == 0o120000)
+                    .unwrap_or(false)
+            {
+                return Err("symlink entries are not allowed in .opa archives".to_string());
+            }
+
+            let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                return Err("unsafe path in .opa archive".to_string());
+            };
+            if rel_path.components().any(|c| {
+                matches!(
+                    c,
+                    Component::ParentDir | Component::RootDir | Component::Prefix(_)
+                )
+            }) {
+                return Err("unsafe path traversal in .opa archive".to_string());
+            }
+            if !seen_paths.insert(rel_path.clone()) {
+                return Err(format!(
+                    "duplicate entry '{}' in .opa archive",
+                    rel_path.display()
+                ));
+            }
+
+            let out_path = target_dir.join(&rel_path);
+            if entry.is_dir() {
+                fs::create_dir_all(&out_path)
+                    .map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
+            } else {
+                if let Some(parent) = out_path.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+                }
+                let remaining = max_extracted_bytes.saturating_sub(total_written);
+                let mut out_file = File::create(&out_path)
+                    .map_err(|e| format!("create {}: {e}", out_path.display()))?;
+                let copied = std::io::copy(&mut entry.by_ref().take(remaining + 1), &mut out_file)
+                    .map_err(|e| format!("extract {}: {e}", out_path.display()))?;
+                total_written = total_written.saturating_add(copied);
+                if total_written > max_extracted_bytes {
+                    return Err(format!(
+                        ".opa archive exceeds extracted size limit ({max_extracted_bytes} bytes)"
+                    ));
+                }
+            }
         }
+        Ok(())
+    })();
+
+    if let Err(err) = result {
+        let _ = fs::remove_dir_all(&target_dir);
+        return Err(err);
     }
 
     Ok((manifest, target_dir))
@@ -298,6 +395,120 @@ permissions = ["storage", "keyboard"]
         let list = list_installed_apps_in(&registry);
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].package_id, "com.orangeos.notes");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn write_custom_zip(path: &Path, entries: Vec<(&str, &[u8], Option<u32>)>) {
+        let f = File::create(path).unwrap();
+        let mut w = ZipWriter::new(f);
+        for (name, data, mode) in entries {
+            let mut opts =
+                SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            if let Some(m) = mode {
+                opts = opts.unix_permissions(m);
+            }
+            w.start_file(name, opts).unwrap();
+            w.write_all(data).unwrap();
+        }
+        w.finish().unwrap();
+    }
+
+    #[test]
+    fn rejects_zip_slip_and_symlink_entries() {
+        let root = unique_temp_dir("zip_slip");
+        let reg = root.join("reg");
+        let valid_manifest = br#"
+name = "Evil"
+package_id = "com.evil.app"
+version = "1.0.0"
+runtime = "native"
+entrypoint = "bin/app"
+"#;
+
+        let slip_opa = root.join("slip.opa");
+        write_custom_zip(
+            &slip_opa,
+            vec![
+                ("manifest.toml", valid_manifest, None),
+                ("../escaped.txt", b"pwn", None),
+            ],
+        );
+        assert!(install_opa_to(&slip_opa, &reg).is_err());
+
+        let abs_opa = root.join("abs.opa");
+        write_custom_zip(
+            &abs_opa,
+            vec![
+                ("manifest.toml", valid_manifest, None),
+                ("/etc/passwd", b"pwn", None),
+            ],
+        );
+        assert!(install_opa_to(&abs_opa, &reg).is_err());
+
+        let sym_opa = root.join("sym.opa");
+        {
+            let f = File::create(&sym_opa).unwrap();
+            let mut w = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+            w.start_file("manifest.toml", opts).unwrap();
+            w.write_all(valid_manifest).unwrap();
+            w.add_symlink("bin/link", "/etc/passwd", opts).unwrap();
+            w.finish().unwrap();
+        }
+        assert!(install_opa_to(&sym_opa, &reg).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rejects_invalid_package_id_and_entrypoint() {
+        assert!(validate_package_id("com.orangeos.notes").is_ok());
+        assert!(validate_package_id("").is_err());
+        assert!(validate_package_id(".hidden").is_err());
+        assert!(validate_package_id("C:evil").is_err());
+        assert!(validate_package_id("com..evil").is_err());
+
+        assert!(validate_entrypoint("bin/app").is_ok());
+        assert!(validate_entrypoint("").is_err());
+        assert!(validate_entrypoint("../cmd.exe").is_err());
+        assert!(validate_entrypoint("/usr/bin/sh").is_err());
+        assert!(validate_entrypoint("C:\\Windows\\cmd.exe").is_err());
+    }
+
+    #[test]
+    fn enforces_extracted_size_limit() {
+        let root = unique_temp_dir("zip_bomb");
+        let reg = root.join("reg");
+        let manifest = br#"
+name = "Big"
+package_id = "com.test.big"
+version = "1.0.0"
+runtime = "native"
+entrypoint = "bin/big"
+"#;
+        let big_opa = root.join("big.opa");
+        let big_payload = vec![b'A'; 1024 * 1024];
+        write_custom_zip(
+            &big_opa,
+            vec![
+                ("manifest.toml", manifest, None),
+                ("bin/big", &big_payload, None),
+            ],
+        );
+        let err = install_opa_to_with_limit(&big_opa, &reg, 512 * 1024).unwrap_err();
+        assert!(err.contains("limit") || err.contains("size"));
+
+        let dup_opa = root.join("dup.opa");
+        write_custom_zip(
+            &dup_opa,
+            vec![
+                ("manifest.toml", manifest, None),
+                ("bin/big", b"v1", None),
+                ("bin/./big", b"v2", None),
+            ],
+        );
+        assert!(install_opa_to(&dup_opa, &reg).is_err());
 
         let _ = fs::remove_dir_all(&root);
     }

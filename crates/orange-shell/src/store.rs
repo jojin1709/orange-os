@@ -99,15 +99,26 @@ impl OrangeStore {
     }
 
     pub fn uninstall(&mut self, package_id: &str, registry_root: &Path) -> Result<(), String> {
+        opa_packager::validate_package_id(package_id)?;
         let app = self
             .apps
             .iter_mut()
             .find(|a| a.manifest.package_id == package_id)
             .ok_or_else(|| format!("unknown package '{package_id}'"))?;
         let pkg_dir = registry_root.join(package_id);
-        if pkg_dir.exists() {
-            std::fs::remove_dir_all(&pkg_dir)
-                .map_err(|e| format!("failed to remove {}: {e}", pkg_dir.display()))?;
+        if let Ok(meta) = std::fs::symlink_metadata(&pkg_dir) {
+            if meta.file_type().is_symlink() {
+                return Err("refusing to delete symlinked app directory".to_string());
+            }
+            let canon_root = std::fs::canonicalize(registry_root)
+                .map_err(|e| format!("canonicalize registry root: {e}"))?;
+            let canon_pkg =
+                std::fs::canonicalize(&pkg_dir).map_err(|e| format!("canonicalize pkg: {e}"))?;
+            if !canon_pkg.starts_with(&canon_root) || canon_pkg == canon_root {
+                return Err("refusing to delete outside app registry".to_string());
+            }
+            std::fs::remove_dir_all(&canon_pkg)
+                .map_err(|e| format!("failed to remove {}: {e}", canon_pkg.display()))?;
         }
         app.installed = false;
         Ok(())
@@ -180,5 +191,24 @@ mod tests {
             "Coming soon"
         );
         let _ = fs::remove_dir_all(&reg);
+    }
+
+    #[test]
+    fn uninstall_never_deletes_outside_registry_root() {
+        let root = temp_registry("uninstall_guard");
+        let reg = root.join("apps");
+        let outside = root.join("outside_secret");
+        fs::create_dir_all(&reg).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("keep.txt"), b"important").unwrap();
+
+        let mut store = OrangeStore::load_from_registry(&reg);
+        assert!(store.uninstall("../outside_secret", &reg).is_err());
+        assert!(store.uninstall("", &reg).is_err());
+        assert!(store.uninstall(".", &reg).is_err());
+        assert!(outside.join("keep.txt").exists());
+        assert!(reg.exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
