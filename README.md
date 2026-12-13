@@ -2,7 +2,7 @@
 <h1 align="center">OrangeOS</h1>
 <p align="center"><strong>100% Pure-Rust Mobile Operating System &amp; WSO</strong><br>Native Wayland compositor, Slint GPU shell, <code>.opa</code> packages, and Windows Subsystem for OrangeOS.</p>
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.8-ff7a1a?style=flat-square" alt="Version 0.1.8">
+  <img src="https://img.shields.io/badge/version-0.2.0-ff7a1a?style=flat-square" alt="Version 0.2.0">
   <img src="https://img.shields.io/badge/rust-pure%20rust-b7410e?style=flat-square&logo=rust" alt="100% Pure Rust">
   <img src="https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20WSL2%20%7C%20Windows-0b0c12?style=flat-square" alt="Platforms">
   <img src="https://img.shields.io/badge/license-MIT-4ade80?style=flat-square" alt="MIT License">
@@ -29,11 +29,10 @@
 ## Features
 
 - **Native Wayland Compositor (`orange-compositor`)** — Powered by Smithay (`DRM/KMS` + `libinput` + `libseat`/`seatd`) for bare-metal/VM boots, plus Nested Wayland/WSLg mode with automatic `LIBGL_ALWAYS_SOFTWARE=1` fallback so VMs without 3D acceleration never boot to a black screen.
-- **100% Native GPU UI Shell (`orange-shell`)** — Built with Slint (zero HTML/CSS/WebView):
-  - Sunset-orange & obsidian **Lock Screen** with swipe/click unlock.
-  - **4-Column Squircle Home Screen** + **Frosted Bottom Dock** + **Dynamic Island Status Bar**.
-  - **Swipe-Down Control Center** with live toggles for Dark Mode, Safe-Area Redlines, Wi-Fi, Bluetooth, Home Screen, and Lock Device.
-  - Built-in **Orange Store**, **Orange Settings**, and **Citrus Notes** apps.
+- **100% Native Adaptive OS Shell (`orange-shell`)** — Built with Slint (zero HTML/CSS/WebView) with **three adaptive layouts** (Compact Mobile, Medium Tablet, and Maximized Desktop):
+  - **Multi-Window Desktop Manager:** Draggable titlebars, Snap Left/Right, corner resize, Minimize/Maximize/Close, `W1`/`W2` workspaces, floating bottom Dock, and right-click context menu.
+  - **Live System & Control Center:** Real Windows/Linux local clock, physical memory (`GlobalMemoryStatusEx` / `/proc/meminfo`), disk capacity (`GetDiskFreeSpaceExW` / `df`), categorized Notifications, and *Shell Preview* quick toggles.
+  - **Built-in Apps:** **Orange Store** (`.opa` install/uninstall, search, `"Coming soon"` guard for unimplemented Android APK / Wasm runtimes), **Files** (tabs, Places sidebar, file preview), **Citrus Notes** (persistent create/edit/pin/search), **Terminal** (dual shell tabs + history), **Monitor**, and 9-category **Settings**.
 - **Orange Package Archive (`.opa`)** — Self-contained ZIP-based app bundles (`manifest.toml`, `icon.png`, `bin/`) supporting `native`, `android-apk`, and `wasm` runtimes. Apps installed via **Orange Store ("Get")** or CLI dynamically appear on the Home Screen and persist across restarts.
 - **Windows Subsystem for OrangeOS (`wso.exe`)** — Bridges Windows and the OrangeOS WSL2 distro (`wso setup`, `wso shell`, `wso install <file.opa>`, `wso run <app>`), with a native Windows `orange-shell.exe` fallback when WSL2 is not yet installed.
 - **Automated Alpine Linux ISO & WSL2 Pipeline** — Reproducible musl build via `build/build-alpine-image.sh` and GitHub Actions outputting `dist/orangeos-x86_64.iso` and `dist/orangeos-wsl.tar.gz`.
