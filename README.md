@@ -17,6 +17,7 @@
   <a href="https://github.com/jojin1709/orange-os/releases/latest">Latest Release</a> ·
   <a href="https://github.com/jojin1709/orange-os/actions">CI Builds</a> ·
   <a href="#features">Features</a> ·
+  <a href="#screenshots">Screenshots</a> ·
   <a href="#getting-started">Getting started</a> ·
   <a href="#orange-package-archive-opa">.opa Packages</a> ·
   <a href="#how-it-works">How it works</a> ·
@@ -36,6 +37,14 @@
 - **Orange Package Archive (`.opa`)** — Self-contained ZIP-based app bundles (`manifest.toml`, `icon.png`, `bin/`) supporting `native`, `android-apk`, and `wasm` runtimes. Apps installed via **Orange Store ("Get")** or CLI dynamically appear on the Home Screen and persist across restarts.
 - **Windows Subsystem for OrangeOS (`wso.exe`)** — Bridges Windows and the OrangeOS WSL2 distro (`wso setup`, `wso shell`, `wso install <file.opa>`, `wso run <app>`), with a native Windows `orange-shell.exe` fallback when WSL2 is not yet installed.
 - **Automated Alpine Linux ISO & WSL2 Pipeline** — Reproducible musl build via `build/build-alpine-image.sh` and GitHub Actions outputting `dist/orangeos-x86_64.iso` and `dist/orangeos-wsl.tar.gz`.
+
+---
+
+## Screenshots
+
+**OrangeOS Desktop & Orange Store (Native Slint UI)**
+
+![OrangeOS Desktop and Orange Store](assets/screenshots/orangeos-desktop-store.png)
 
 ---
 
