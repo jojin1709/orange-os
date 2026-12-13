@@ -60,6 +60,17 @@ export struct WindowItemData {
     default-h: length,
 }
 
+export struct DiskItemData {
+    name: string,
+    path: string,
+    size-label: string,
+    model: string,
+    transport: string,
+    has-partitions: bool,
+    selectable: bool,
+    refusal-reason: string,
+}
+
 component AppIconTile inherits Rectangle {
     in property <string> label;
     in property <string> icon-kind: "store";
@@ -222,6 +233,20 @@ export component OrangeShellWindow inherits Window {
     in-out property <float> sys-memory-ratio: 0.0;
     in-out property <string> sys-storage: "";
     in-out property <string> sys-backend: "";
+    in-out property <string> monitor-tab: "overview";
+    in-out property <string> monitor-logs-text: "";
+
+    // Timezone, Power & Installer
+    in-out property <string> current-timezone: "UTC";
+    in-out property <[string]> available-timezones: ["UTC"];
+    in-out property <[DiskItemData]> install-disks: [];
+    in-out property <string> install-selected-name: "";
+    in-out property <string> install-selected-path: "";
+    in-out property <bool> install-selected-has-partitions: false;
+    in-out property <string> install-confirm-text: "";
+    in-out property <string> install-status-text: "Click Refresh Disks to scan available drives.";
+    in-out property <bool> install-running: false;
+    in-out property <string> power-confirm-action: "";
 
     // Terminal
     in-out property <string> terminal-cwd: "";
@@ -268,6 +293,11 @@ export component OrangeShellWindow inherits Window {
     callback dismiss-notification(int);
     callback clear-notifications();
     callback launch-compositor-app(string);
+    callback select-timezone(string);
+    callback power-action(string);
+    callback refresh-install-disks();
+    callback run-disk-install(string, string, string);
+    callback select-monitor-tab(string);
 
     key-focus := FocusScope {
         width: 100%;
@@ -984,6 +1014,88 @@ export component OrangeShellWindow inherits Window {
                                     OrangeListRow { title: "CPU"; trailing: sys-cpu; }
                                     OrangeListRow { title: "Display Backend"; trailing: sys-backend; }
                                     OrangeListRow { title: "Author & License"; trailing: "Jojin John · GPL-3.0-only"; }
+
+                                    Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
+                                    Text { text: "Time Zone"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; }
+                                    OrangeListRow { title: "Active Time Zone"; trailing: root.current-timezone; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        for tz in root.available-timezones: OrangeButton {
+                                            compact: true;
+                                            label: tz;
+                                            variant: root.current-timezone == tz ? "primary" : "secondary";
+                                            clicked => { root.select-timezone(tz); }
+                                        }
+                                    }
+
+                                    Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
+                                    Text { text: "Power"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        OrangeButton { compact: true; label: "Reboot"; variant: "secondary"; clicked => { root.power-confirm-action = "reboot"; } }
+                                        OrangeButton { compact: true; label: "Shut Down"; variant: "danger"; clicked => { root.power-confirm-action = "shutdown"; } }
+                                    }
+                                    if root.power-confirm-action != "": OrangeSectionCard {
+                                        HorizontalLayout {
+                                            padding: 10px; spacing: 8px; alignment: space-between;
+                                            Text { text: root.power-confirm-action == "shutdown" ? "Confirm system shut down?" : "Confirm system reboot?"; color: OrangeTheme.text-primary; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                                            OrangeButton { compact: true; label: "Cancel"; clicked => { root.power-confirm-action = ""; } }
+                                            OrangeButton { compact: true; label: "Confirm"; variant: "danger"; clicked => { root.power-action(root.power-confirm-action); root.power-confirm-action = ""; } }
+                                        }
+                                    }
+
+                                    Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text { text: "Install OrangeOS to Disk"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                                        OrangeButton { compact: true; width: 108px; label: "Refresh Disks"; variant: "secondary"; clicked => { root.install-selected-name = ""; root.install-selected-path = ""; root.install-selected-has-partitions = false; root.install-confirm-text = ""; root.refresh-install-disks(); } }
+                                    }
+                                    Text { text: install-status-text; color: OrangeTheme.sunset-amber; font-size: 11.5px; wrap: word-wrap; }
+                                    for d in root.install-disks: OrangeSectionCard {
+                                        border-color: root.install-selected-path == d.path ? OrangeTheme.accent : OrangeTheme.border-subtle;
+                                        HorizontalLayout {
+                                            padding: 10px; spacing: 8px; alignment: space-between;
+                                            VerticalLayout {
+                                                horizontal-stretch: 1; spacing: 2px;
+                                                Text { text: d.name + " (" + d.path + ") · " + d.size-label; color: d.selectable ? OrangeTheme.text-primary : OrangeTheme.text-muted; font-size: 12.5px; font-weight: 600; }
+                                                Text {
+                                                    text: d.selectable ? (d.model + " · " + d.transport + (d.has-partitions ? " · Has existing partitions!" : " · Empty")) : ("Refused: " + d.refusal-reason);
+                                                    color: d.selectable ? (d.has-partitions ? OrangeTheme.sunset-amber : OrangeTheme.text-secondary) : #f87171;
+                                                    font-size: 11px; wrap: word-wrap;
+                                                }
+                                            }
+                                            if d.selectable: OrangeButton {
+                                                compact: true; width: 74px;
+                                                label: root.install-selected-path == d.path ? "Selected" : "Select";
+                                                variant: root.install-selected-path == d.path ? "primary" : "secondary";
+                                                clicked => {
+                                                    root.install-selected-name = d.name;
+                                                    root.install-selected-path = d.path;
+                                                    root.install-selected-has-partitions = d.has-partitions;
+                                                    root.install-confirm-text = "";
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if root.install-selected-has-partitions: Text {
+                                        text: "WARNING: " + root.install-selected-path + " already has partitions. Installing will erase all data on it.";
+                                        color: #f87171; font-size: 11.5px; font-weight: 600; wrap: word-wrap;
+                                    }
+                                    if root.install-selected-name != "": HorizontalLayout {
+                                        spacing: 8px;
+                                        LineEdit {
+                                            horizontal-stretch: 1;
+                                            text <=> root.install-confirm-text;
+                                            placeholder-text: "Type INSTALL " + root.install-selected-name + " to confirm";
+                                        }
+                                        OrangeButton {
+                                            compact: true; width: 116px;
+                                            label: root.install-running ? "Installing..." : "Install to Disk";
+                                            variant: "danger";
+                                            enabled: !root.install-running && root.install-confirm-text == ("INSTALL " + root.install-selected-name);
+                                            clicked => { root.run-disk-install(root.install-selected-path, root.install-selected-name, root.install-confirm-text); }
+                                        }
+                                    }
                                 }
 
                                 if settings-tab == "accessibility": VerticalLayout {
@@ -1198,39 +1310,61 @@ export component OrangeShellWindow inherits Window {
                 }
 
                 // 5. MONITOR
-                if win.id == "monitor": ScrollView {
-                    VerticalLayout {
-                        padding: 14px; spacing: 8px;
-                        HorizontalLayout {
-                            alignment: space-between;
-                            Text { text: "Live Host & OrangeOS Telemetry"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; vertical-alignment: center; }
-                            OrangeButton { width: 80px; compact: true; label: "Refresh"; variant: "primary"; clicked => { root.refresh-monitor(); } }
-                        }
-                        OrangeListRow { title: "Operating System"; trailing: sys-os + " (" + sys-arch + ")"; }
-                        OrangeListRow { title: "Hostname"; trailing: sys-hostname; }
-                        OrangeListRow { title: "CPU Cores"; trailing: sys-cpu; }
-                        OrangeSectionCard {
-                            height: 54px;
-                            VerticalLayout {
-                                padding: 10px; spacing: 6px;
-                                HorizontalLayout {
-                                    alignment: space-between;
-                                    Text { text: "Physical Memory"; color: OrangeTheme.text-secondary; font-size: 12px; }
-                                    Text { text: sys-memory; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 600; }
-                                }
-                                Rectangle {
-                                    height: 6px; border-radius: 3px; background: #262b38;
+                if win.id == "monitor": VerticalLayout {
+                    padding: 14px; spacing: 8px;
+                    HorizontalLayout {
+                        alignment: space-between;
+                        Text { text: "System Monitor & Logs"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                        OrangeButton { width: 80px; compact: true; label: "Refresh"; variant: "primary"; clicked => { root.refresh-monitor(); root.select-monitor-tab(root.monitor-tab); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        OrangeButton { compact: true; label: "Overview"; variant: root.monitor-tab == "overview" ? "primary" : "secondary"; clicked => { root.monitor-tab = "overview"; root.select-monitor-tab("overview"); } }
+                        OrangeButton { compact: true; label: "System Log"; variant: root.monitor-tab == "system" ? "primary" : "secondary"; clicked => { root.monitor-tab = "system"; root.select-monitor-tab("system"); } }
+                        OrangeButton { compact: true; label: "Shell Log"; variant: root.monitor-tab == "shell" ? "primary" : "secondary"; clicked => { root.monitor-tab = "shell"; root.select-monitor-tab("shell"); } }
+                        OrangeButton { compact: true; label: "Crash Reports"; variant: root.monitor-tab == "crashes" ? "primary" : "secondary"; clicked => { root.monitor-tab = "crashes"; root.select-monitor-tab("crashes"); } }
+                    }
+                    if root.monitor-tab == "overview": ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            OrangeListRow { title: "Operating System"; trailing: sys-os + " (" + sys-arch + ")"; }
+                            OrangeListRow { title: "Hostname"; trailing: sys-hostname; }
+                            OrangeListRow { title: "CPU Cores"; trailing: sys-cpu; }
+                            OrangeSectionCard {
+                                height: 54px;
+                                VerticalLayout {
+                                    padding: 10px; spacing: 6px;
+                                    HorizontalLayout {
+                                        alignment: space-between;
+                                        Text { text: "Physical Memory"; color: OrangeTheme.text-secondary; font-size: 12px; }
+                                        Text { text: sys-memory; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 600; }
+                                    }
                                     Rectangle {
-                                        x: 0; y: 0;
-                                        width: max(4px, parent.width * clamp(root.sys-memory-ratio, 0.0, 1.0));
-                                        height: 100%; border-radius: 3px; background: OrangeTheme.accent;
+                                        height: 6px; border-radius: 3px; background: #262b38;
+                                        Rectangle {
+                                            x: 0; y: 0;
+                                            width: max(4px, parent.width * clamp(root.sys-memory-ratio, 0.0, 1.0));
+                                            height: 100%; border-radius: 3px; background: OrangeTheme.accent;
+                                        }
                                     }
                                 }
                             }
+                            OrangeListRow { title: "Storage"; trailing: sys-storage; }
+                            OrangeListRow { title: "Display Backend"; trailing: sys-backend; }
+                            OrangeListRow { title: "Open Windows"; trailing: taskbar-windows.length + " active"; }
                         }
-                        OrangeListRow { title: "Storage"; trailing: sys-storage; }
-                        OrangeListRow { title: "Display Backend"; trailing: sys-backend; }
-                        OrangeListRow { title: "Open Windows"; trailing: taskbar-windows.length + " active"; }
+                    }
+                    if root.monitor-tab != "overview": Rectangle {
+                        vertical-stretch: 1; border-radius: 8px; background: #090a0e;
+                        border-width: 1px; border-color: OrangeTheme.border-subtle;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: root.monitor-logs-text; color: #d1d5db; font-size: 11.5px; wrap: word-wrap; }
+                            }
+                        }
                     }
                 }
 
@@ -1441,6 +1575,17 @@ export component OrangeShellWindow inherits Window {
             }
             OrangeSlider { label: "Brightness"; value <=> root.brightness; changed => { root.settings-changed(); } }
             OrangeSlider { label: "Volume"; value <=> root.volume; changed => { root.settings-changed(); } }
+            HorizontalLayout {
+                spacing: 8px;
+                OrangeButton { horizontal-stretch: 1; compact: true; label: "Reboot"; variant: "secondary"; clicked => { root.power-confirm-action = "reboot"; } }
+                OrangeButton { horizontal-stretch: 1; compact: true; label: "Shut Down"; variant: "danger"; clicked => { root.power-confirm-action = "shutdown"; } }
+            }
+            if root.power-confirm-action != "": HorizontalLayout {
+                spacing: 6px;
+                Text { text: root.power-confirm-action == "shutdown" ? "Shut down now?" : "Reboot now?"; color: OrangeTheme.text-primary; font-size: 11.5px; vertical-alignment: center; horizontal-stretch: 1; }
+                OrangeButton { compact: true; label: "Cancel"; clicked => { root.power-confirm-action = ""; } }
+                OrangeButton { compact: true; label: "Confirm"; variant: "danger"; clicked => { root.power-action(root.power-confirm-action); root.power-confirm-action = ""; } }
+            }
 
             Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
 
