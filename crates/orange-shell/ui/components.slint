@@ -1,0 +1,278 @@
+import { OrangeTheme } from "theme.slint";
+import { VectorIcon } from "icons.slint";
+
+export component OrangeButton inherits Rectangle {
+    in property <string> label;
+    in property <string> variant: "secondary"; // "primary" | "secondary" | "ghost" | "danger"
+    in property <bool> compact: false;
+    callback clicked();
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { root.clicked(); }
+
+    height: compact ? 28px : 34px;
+    border-radius: OrangeTheme.radius-control;
+    background: variant == "primary"
+        ? (ta.has-hover ? OrangeTheme.accent-hover : OrangeTheme.accent)
+        : (variant == "ghost"
+            ? (ta.has-hover ? OrangeTheme.bg-hover : transparent)
+            : (ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-elevated));
+    border-width: 1px;
+    border-color: fs.has-focus
+        ? OrangeTheme.focus-ring
+        : (variant == "primary" ? OrangeTheme.accent : (variant == "ghost" ? transparent : OrangeTheme.border-subtle));
+    animate background { duration: 100ms; }
+
+    Text {
+        text: root.label;
+        color: variant == "danger" ? OrangeTheme.danger : #ffffff;
+        font-size: compact ? 11.5px : 12.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                fs.focus();
+                root.clicked();
+            }
+        }
+        KeyBinding {
+            keys: @keys(Return);
+            activated => { root.clicked(); }
+        }
+        KeyBinding {
+            keys: @keys(Space);
+            activated => { root.clicked(); }
+        }
+    }
+}
+
+export component OrangeSwitch inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in-out property <bool> checked;
+    callback toggled(bool);
+
+    accessible-role: checkbox;
+    accessible-label: root.title;
+    accessible-checked: root.checked;
+    accessible-action-default => {
+        root.checked = !root.checked;
+        root.toggled(root.checked);
+    }
+
+    min-height: 56px;
+    border-radius: OrangeTheme.radius-card;
+    background: checked ? OrangeTheme.accent-soft : OrangeTheme.bg-elevated;
+    border-width: 1px;
+    border-color: fs.has-focus
+        ? OrangeTheme.focus-ring
+        : (checked ? OrangeTheme.accent-border : OrangeTheme.border-subtle);
+    animate background { duration: 120ms; }
+
+    HorizontalLayout {
+        padding: OrangeTheme.space-md;
+        spacing: OrangeTheme.space-sm;
+        alignment: space-between;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                color: OrangeTheme.text-primary;
+                font-size: OrangeTheme.type-body;
+                font-weight: 600;
+            }
+            if root.subtitle != "": Text {
+                text: root.subtitle;
+                color: checked ? OrangeTheme.sunset-amber : OrangeTheme.text-secondary;
+                font-size: OrangeTheme.type-caption;
+            }
+        }
+
+        Rectangle {
+            width: 36px;
+            height: 20px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 10px;
+            background: checked ? OrangeTheme.accent : #2c3140;
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                x: checked ? 19px : 3px;
+                y: 3px;
+                border-radius: 7px;
+                background: #ffffff;
+                animate x { duration: 120ms; easing: ease-out; }
+            }
+        }
+    }
+
+    fs := FocusScope {
+        width: 100%;
+        height: 100%;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                fs.focus();
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
+        }
+        KeyBinding {
+            keys: @keys(Space);
+            activated => {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
+        }
+    }
+}
+
+export component OrangeSectionCard inherits Rectangle {
+    border-radius: OrangeTheme.radius-card;
+    background: OrangeTheme.bg-surface;
+    border-width: 1px;
+    border-color: OrangeTheme.border-subtle;
+}
+
+export component DesktopWindow inherits Rectangle {
+    in property <string> title;
+    in property <string> icon-kind: "store";
+    in property <bool> is-active: false;
+    in property <bool> is-maximized: false;
+    in property <length> workspace-width: 1000px;
+    in property <length> workspace-height: 600px;
+    in-out property <length> win-x: 40px;
+    in-out property <length> win-y: 24px;
+    in property <length> win-width: 720px;
+    in property <length> win-height: 500px;
+
+    callback focus-requested();
+    callback minimize-requested();
+    callback maximize-toggled();
+    callback close-requested();
+
+    x: is-maximized ? 8px : max(0px, min(win-x, max(0px, workspace-width - self.width)));
+    y: is-maximized ? 8px : max(0px, min(win-y, max(0px, workspace-height - self.height)));
+    width: is-maximized ? max(320px, workspace-width - 16px) : min(win-width, max(320px, workspace-width - 16px));
+    height: is-maximized ? max(280px, workspace-height - 16px) : min(win-height, max(280px, workspace-height - 16px));
+
+    border-radius: OrangeTheme.radius-window;
+    background: OrangeTheme.bg-window;
+    border-width: 1px;
+    border-color: is-active ? OrangeTheme.accent-border : OrangeTheme.border-strong;
+    drop-shadow-blur: is-active ? 24px : 12px;
+    drop-shadow-color: #00000080;
+    clip: true;
+
+    // Click anywhere inside to raise window focus
+    TouchArea {
+        clicked => { root.focus-requested(); }
+    }
+
+    VerticalLayout {
+        width: 100%;
+        height: 100%;
+
+        // GNOME/Fluent unified HeaderBar (draggable)
+        titlebar := Rectangle {
+            height: 40px;
+            background: is-active ? OrangeTheme.bg-surface : OrangeTheme.bg-window;
+            border-width: 1px;
+            border-color: OrangeTheme.border-subtle;
+
+            property <length> drag-start-x;
+            property <length> drag-start-y;
+
+            TouchArea {
+                double-clicked => { root.maximize-toggled(); }
+                pointer-event(ev) => {
+                    if (ev.kind == PointerEventKind.down) {
+                        root.focus-requested();
+                        titlebar.drag-start-x = self.mouse-x;
+                        titlebar.drag-start-y = self.mouse-y;
+                    }
+                }
+                moved => {
+                    if (self.pressed && !root.is-maximized) {
+                        root.win-x = root.win-x + (self.mouse-x - titlebar.drag-start-x);
+                        root.win-y = root.win-y + (self.mouse-y - titlebar.drag-start-y);
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                padding-left: OrangeTheme.space-md;
+                padding-right: OrangeTheme.space-sm;
+                alignment: space-between;
+
+                HorizontalLayout {
+                    spacing: OrangeTheme.space-sm;
+                    VectorIcon {
+                        y: (parent.height - self.height) / 2;
+                        kind: root.icon-kind;
+                        icon-size: 16px;
+                        icon-color: is-active ? OrangeTheme.accent : OrangeTheme.text-secondary;
+                    }
+                    Text {
+                        text: root.title;
+                        color: is-active ? OrangeTheme.text-primary : OrangeTheme.text-secondary;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Window controls (Minimize, Maximize/Restore, Close)
+                HorizontalLayout {
+                    spacing: 4px;
+                    y: (parent.height - self.height) / 2;
+                    height: 26px;
+
+                    min-btn := Rectangle {
+                        width: 28px; height: 26px; border-radius: 6px;
+                        background: min-ta.has-hover ? OrangeTheme.bg-hover : transparent;
+                        accessible-role: button;
+                        accessible-label: "Minimize " + root.title;
+                        VectorIcon { x: 6px; y: 5px; kind: "minimize"; icon-size: 16px; icon-color: OrangeTheme.text-secondary; }
+                        min-ta := TouchArea { mouse-cursor: pointer; clicked => { root.minimize-requested(); } }
+                    }
+
+                    max-btn := Rectangle {
+                        width: 28px; height: 26px; border-radius: 6px;
+                        background: max-ta.has-hover ? OrangeTheme.bg-hover : transparent;
+                        accessible-role: button;
+                        accessible-label: "Maximize or Restore " + root.title;
+                        VectorIcon { x: 7px; y: 6px; kind: "maximize"; icon-size: 14px; icon-color: OrangeTheme.text-secondary; }
+                        max-ta := TouchArea { mouse-cursor: pointer; clicked => { root.maximize-toggled(); } }
+                    }
+
+                    cls-btn := Rectangle {
+                        width: 28px; height: 26px; border-radius: 6px;
+                        background: cls-ta.has-hover ? #ef444433 : transparent;
+                        accessible-role: button;
+                        accessible-label: "Close " + root.title;
+                        VectorIcon { x: 6px; y: 5px; kind: "close"; icon-size: 16px; icon-color: cls-ta.has-hover ? OrangeTheme.danger : OrangeTheme.text-secondary; }
+                        cls-ta := TouchArea { mouse-cursor: pointer; clicked => { root.close-requested(); } }
+                    }
+                }
+            }
+        }
+
+        // Window Client Area
+        Rectangle {
+            vertical-stretch: 1;
+            background: OrangeTheme.bg-window;
+            @children
+        }
+    }
+}
