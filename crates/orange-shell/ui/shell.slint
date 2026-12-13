@@ -1248,7 +1248,7 @@ export component OrangeShellWindow inherits Window {
                     }
                     HorizontalLayout {
                         alignment: space-between; spacing: 6px;
-                        Text { text: "cwd: " + terminal-cwd; color: OrangeTheme.sunset-amber; font-size: 11.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: "10s limit · cwd: " + terminal-cwd; color: OrangeTheme.sunset-amber; font-size: 11.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                         OrangeButton { width: 52px; compact: true; label: "Prev"; clicked => { root.terminal-history-prev(); } }
                         OrangeButton { width: 52px; compact: true; label: "Next"; clicked => { root.terminal-history-next(); } }
                         OrangeButton { width: 56px; compact: true; label: "Clear"; clicked => { root.terminal-clear(); } }

@@ -668,47 +668,79 @@ pub fn run_terminal_command_with_timeout(
         Err(e) => return (format!("Failed to execute '{trimmed}': {e}"), false),
     };
 
+    let stdout_pipe = child.stdout.take();
+    let stderr_pipe = child.stderr.take();
+    let out_handle = std::thread::spawn(move || -> Vec<u8> {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stdout_pipe {
+            let _ = s.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || -> Vec<u8> {
+        let mut buf = Vec::new();
+        if let Some(mut s) = stderr_pipe {
+            let _ = s.read_to_end(&mut buf);
+        }
+        buf
+    });
+
     let start = Instant::now();
-    loop {
+    let mut timed_out = false;
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => match child.wait_with_output() {
-                Ok(out) => {
-                    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
-                    let err = String::from_utf8_lossy(&out.stderr);
-                    if !err.is_empty() {
-                        if !text.is_empty() && !text.ends_with('\n') {
-                            text.push('\n');
-                        }
-                        text.push_str(&err);
-                    }
-                    if text.trim().is_empty() {
-                        text = format!("[exited with {}]", out.status);
-                    }
-                    return (text.trim_end().to_string(), false);
-                }
-                Err(e) => return (format!("Error reading output: {e}"), false),
-            },
+            Ok(Some(st)) => break Some(st),
             Ok(None) => {
                 if start.elapsed() >= timeout {
+                    timed_out = true;
+                    #[cfg(windows)]
+                    {
+                        let pid_str = child.id().to_string();
+                        let _ = Command::new("taskkill")
+                            .args(["/PID", &pid_str, "/T", "/F"])
+                            .output();
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
-                    return (
-                        format!(
-                            "Command timed out after {}ms and was terminated.",
-                            timeout.as_millis()
-                        ),
-                        false,
-                    );
+                    break None;
                 }
-                std::thread::sleep(Duration::from_millis(25));
+                std::thread::sleep(Duration::from_millis(20));
             }
-            Err(e) => {
+            Err(_) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return (format!("Process wait error: {e}"), false);
+                break None;
             }
         }
+    };
+
+    let stdout_bytes = out_handle.join().unwrap_or_default();
+    let stderr_bytes = err_handle.join().unwrap_or_default();
+
+    if timed_out {
+        return (
+            format!(
+                "Command timed out after {}ms and process tree was terminated.",
+                timeout.as_millis()
+            ),
+            false,
+        );
     }
+
+    let mut text = String::from_utf8_lossy(&stdout_bytes).to_string();
+    let err = String::from_utf8_lossy(&stderr_bytes);
+    if !err.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(&err);
+    }
+    if text.trim().is_empty() {
+        if let Some(st) = status {
+            text = format!("[exited with {st}]");
+        }
+    }
+    (text.trim_end().to_string(), false)
 }
 
 pub fn load_notes(data_dir: &Path) -> Vec<NoteRecord> {
@@ -782,11 +814,52 @@ fn atomic_write(path: &Path, data: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn backup_if_corrupt(path: &Path) {
+fn is_corrupt_settings_text(raw: &str) -> bool {
+    for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let Some((k, v)) = line.split_once('=') else {
+            return true;
+        };
+        let v = v.trim();
+        let valid = match k.trim() {
+            "user_name" => !v.is_empty(),
+            "wallpaper_id" | "accent_id" => v.parse::<i32>().is_ok(),
+            "slate_theme" | "reduced_motion" | "wifi_enabled" | "bluetooth_enabled" => {
+                v == "true" || v == "false"
+            }
+            "text_scale" | "brightness" | "volume" => v.parse::<f32>().is_ok(),
+            _ => false,
+        };
+        if !valid {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_corrupt_notes_text(raw: &str) -> bool {
+    for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let parts: Vec<&str> = line.splitn(3, '|').collect();
+        if parts.len() != 3 || (parts[1] != "0" && parts[1] != "1") {
+            return true;
+        }
+    }
+    false
+}
+
+fn backup_if_corrupt(path: &Path, check_settings: bool) {
     if let Ok(bytes) = fs::read(path) {
-        let invalid_utf8 = std::str::from_utf8(&bytes).is_err();
-        let has_nul = bytes.contains(&0);
-        if invalid_utf8 || has_nul {
+        let corrupt = match std::str::from_utf8(&bytes) {
+            Err(_) => true,
+            Ok(raw) => {
+                bytes.contains(&0)
+                    || if check_settings {
+                        is_corrupt_settings_text(raw)
+                    } else {
+                        is_corrupt_notes_text(raw)
+                    }
+            }
+        };
+        if corrupt {
             let bak = PathBuf::from(format!("{}.corrupt.bak", path.display()));
             let _ = fs::copy(path, bak);
         }
@@ -795,7 +868,7 @@ fn backup_if_corrupt(path: &Path) {
 
 pub fn save_notes(data_dir: &Path, notes: &[NoteRecord]) {
     let path = data_dir.join("notes.txt");
-    backup_if_corrupt(&path);
+    backup_if_corrupt(&path, false);
     let lines: Vec<String> = notes
         .iter()
         .map(|n| {
@@ -835,7 +908,7 @@ pub fn load_settings(data_dir: &Path) -> ShellSettings {
 
 pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
     let path = data_dir.join("settings.conf");
-    backup_if_corrupt(&path);
+    backup_if_corrupt(&path, true);
     let content = format!(
         "user_name={}\nwallpaper_id={}\naccent_id={}\nslate_theme={}\ntext_scale={:.2}\nreduced_motion={}\nwifi_enabled={}\nbluetooth_enabled={}\nbrightness={:.2}\nvolume={:.2}\n",
         s.user_name.replace(['\r', '\n'], ""),
@@ -1004,6 +1077,66 @@ mod tests {
         fs::write(tmp.join("nonexistent_dir"), b"blocker").unwrap();
         assert!(atomic_write(&bad_target, b"overwrite").is_err());
         assert_eq!(fs::read(&valid_file).unwrap(), b"keep-me");
+
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn terminal_handles_over_1mb_output_without_deadlock() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_1mb_term_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        let big_file = tmp.join("big.txt");
+        fs::write(&big_file, "A".repeat(1_200_000)).unwrap();
+
+        let mut cwd = tmp.clone();
+        #[cfg(windows)]
+        let cmd = "type big.txt";
+        #[cfg(not(windows))]
+        let cmd = "cat big.txt";
+        let (out, cleared) =
+            run_terminal_command_with_timeout(&mut cwd, cmd, Duration::from_secs(8));
+        assert!(!cleared);
+        assert!(
+            out.len() > 1_000_000,
+            "expected > 1MB output, got {} bytes",
+            out.len()
+        );
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn truncated_utf8_notes_and_settings_are_backed_up() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_trunc_utf8_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+
+        let trunc_settings = "user_name=Alice\nwallpaper_id=not_an_int\ntruncated_line";
+        fs::write(tmp.join("settings.conf"), trunc_settings).unwrap();
+        let _s = load_settings(&tmp);
+        save_settings(&tmp, &ShellSettings::default());
+        assert!(tmp.join("settings.conf.corrupt.bak").exists());
+        assert_eq!(
+            fs::read_to_string(tmp.join("settings.conf.corrupt.bak")).unwrap(),
+            trunc_settings
+        );
+
+        let trunc_notes = "Work|1";
+        fs::write(tmp.join("notes.txt"), trunc_notes).unwrap();
+        let _n = load_notes(&tmp);
+        save_notes(
+            &tmp,
+            &[NoteRecord {
+                category: "General".into(),
+                pinned: false,
+                text: "New".into(),
+            }],
+        );
+        assert!(tmp.join("notes.txt.corrupt.bak").exists());
+        assert_eq!(
+            fs::read_to_string(tmp.join("notes.txt.corrupt.bak")).unwrap(),
+            trunc_notes
+        );
 
         let _ = fs::remove_dir_all(&tmp);
     }

@@ -42,4 +42,8 @@
    - `read_file_preview` calls `fs::read_to_string` on arbitrarily large files and does not detect binary NUL bytes or symlinks.
    - `list_directory_filtered` follows symlinks via `entry.metadata()`.
 5. **Non-Atomic Saves & Silent Data Loss on Corrupt Notes/Settings (`crates/orange-shell/src/system.rs`)**
-   - `save_notes` and `save_settings` write directly in place (`fs::write`), risking truncation on crash and overwriting corrupt user files instead of preserving backups.
+## 3. Unresolved Security & Architectural Items (Future Stages)
+1. **No `.opa` Package Signing (High Risk):** `.opa` archives are plain ZIP files without cryptographic signatures or publisher verification; any local `.opa` file can be installed if it passes structural checks.
+2. **Manifest Permissions Not Enforced at Runtime (High Risk):** `OpaManifest.permissions` (`storage`, `network`, `camera`, `filesystem`, etc.) is parsed and displayed in Orange Store, but launched apps are not sandboxed or restricted by capability permissions.
+3. **Host-Scoped Preview Controls on Windows:** Wi-Fi, Bluetooth, and Volume remain *Shell Preview* controls on Windows.
+4. **Unimplemented Runtimes:** `Android .apk` and `WebAssembly` runtimes remain `"Coming soon"` and are blocked on all launch paths.

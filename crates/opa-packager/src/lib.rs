@@ -205,12 +205,19 @@ pub fn install_opa_to_with_limit(
     max_extracted_bytes: u64,
 ) -> Result<(OpaManifest, PathBuf), String> {
     let manifest = inspect_opa(opa_path)?;
+    fs::create_dir_all(registry_root)
+        .map_err(|e| format!("create registry dir {}: {e}", registry_root.display()))?;
     let target_dir = registry_root.join(&manifest.package_id);
-    if target_dir.exists() {
-        let _ = fs::remove_dir_all(&target_dir);
+    let staging_dir = registry_root.join(format!(
+        ".staging.{}.{}",
+        manifest.package_id,
+        std::process::id()
+    ));
+    if staging_dir.exists() {
+        let _ = fs::remove_dir_all(&staging_dir);
     }
-    fs::create_dir_all(&target_dir)
-        .map_err(|e| format!("create install dir {}: {e}", target_dir.display()))?;
+    fs::create_dir_all(&staging_dir)
+        .map_err(|e| format!("create staging dir {}: {e}", staging_dir.display()))?;
 
     let result = (|| -> Result<(), String> {
         let file = File::open(opa_path).map_err(|e| format!("open {}: {e}", opa_path.display()))?;
@@ -269,7 +276,7 @@ pub fn install_opa_to_with_limit(
                 ));
             }
 
-            let out_path = target_dir.join(&rel_path);
+            let out_path = staging_dir.join(&rel_path);
             if entry.is_dir() {
                 fs::create_dir_all(&out_path)
                     .map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
@@ -295,8 +302,34 @@ pub fn install_opa_to_with_limit(
     })();
 
     if let Err(err) = result {
-        let _ = fs::remove_dir_all(&target_dir);
+        let _ = fs::remove_dir_all(&staging_dir);
         return Err(err);
+    }
+
+    let backup_dir = registry_root.join(format!(
+        ".backup.{}.{}",
+        manifest.package_id,
+        std::process::id()
+    ));
+    if backup_dir.exists() {
+        let _ = fs::remove_dir_all(&backup_dir);
+    }
+    let had_existing = target_dir.exists();
+    if had_existing {
+        fs::rename(&target_dir, &backup_dir).map_err(|e| {
+            let _ = fs::remove_dir_all(&staging_dir);
+            format!("backup existing app dir: {e}")
+        })?;
+    }
+    if let Err(e) = fs::rename(&staging_dir, &target_dir) {
+        if had_existing {
+            let _ = fs::rename(&backup_dir, &target_dir);
+        }
+        let _ = fs::remove_dir_all(&staging_dir);
+        return Err(format!("activate installed app dir: {e}"));
+    }
+    if had_existing {
+        let _ = fs::remove_dir_all(&backup_dir);
     }
 
     Ok((manifest, target_dir))
@@ -509,6 +542,50 @@ entrypoint = "bin/big"
             ],
         );
         assert!(install_opa_to(&dup_opa, &reg).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn failed_reinstall_preserves_existing_valid_app() {
+        let root = unique_temp_dir("atomic_reinstall");
+        let reg = root.join("reg");
+        let valid_manifest = br#"
+name = "KeepApp"
+package_id = "com.test.keep"
+version = "1.0.0"
+runtime = "native"
+entrypoint = "bin/app"
+"#;
+        let good_opa = root.join("good.opa");
+        write_custom_zip(
+            &good_opa,
+            vec![
+                ("manifest.toml", valid_manifest, None),
+                ("bin/app", b"v1-good-binary", None),
+            ],
+        );
+        let (_, install_dir) = install_opa_to(&good_opa, &reg).unwrap();
+        assert_eq!(
+            fs::read(install_dir.join("bin/app")).unwrap(),
+            b"v1-good-binary"
+        );
+
+        // Bad package with same package_id (zip slip) must fail and preserve v1
+        let bad_opa = root.join("bad.opa");
+        write_custom_zip(
+            &bad_opa,
+            vec![
+                ("manifest.toml", valid_manifest, None),
+                ("bin/app", b"v2-partial", None),
+                ("../escape.txt", b"evil", None),
+            ],
+        );
+        assert!(install_opa_to(&bad_opa, &reg).is_err());
+        assert_eq!(
+            fs::read(install_dir.join("bin/app")).unwrap(),
+            b"v1-good-binary"
+        );
 
         let _ = fs::remove_dir_all(&root);
     }
