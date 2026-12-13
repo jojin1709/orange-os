@@ -87,6 +87,9 @@ impl OrangeStore {
             .ok_or_else(|| format!("unknown package '{package_id}'"))?;
 
         if app.installed {
+            if app.manifest.runtime != OpaRuntime::Native {
+                return Ok("Coming soon");
+            }
             Ok("Launched")
         } else {
             install_manifest_to(&app.manifest, registry_root)?;
@@ -149,6 +152,33 @@ mod tests {
         assert_eq!(installed.len(), 1);
         assert_eq!(installed[0].package_id, "com.orangeos.notes");
 
+        let _ = fs::remove_dir_all(&reg);
+    }
+
+    #[test]
+    fn non_native_runtimes_return_coming_soon_on_launch() {
+        let reg = temp_registry("coming_soon");
+        let mut store = OrangeStore::load_from_registry(&reg);
+        assert_eq!(
+            store.install_or_launch("dev.expo.client", &reg).unwrap(),
+            "Installed"
+        );
+        assert_eq!(
+            store.install_or_launch("dev.expo.client", &reg).unwrap(),
+            "Coming soon"
+        );
+        assert_eq!(
+            store
+                .install_or_launch("com.orangeos.wasmsandbox", &reg)
+                .unwrap(),
+            "Installed"
+        );
+        assert_eq!(
+            store
+                .install_or_launch("com.orangeos.wasmsandbox", &reg)
+                .unwrap(),
+            "Coming soon"
+        );
         let _ = fs::remove_dir_all(&reg);
     }
 }

@@ -3311,7 +3311,7 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "opa-packager"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "serde",
@@ -3321,14 +3321,14 @@ dependencies = [
 
 [[package]]
 name = "orange-compositor"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "smithay",
 ]
 
 [[package]]
 name = "orange-shell"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "opa-packager",
  "slint",
@@ -5888,7 +5888,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wso-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "opa-packager",

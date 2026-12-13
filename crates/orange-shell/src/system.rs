@@ -115,8 +115,127 @@ pub fn orangeos_data_dir() -> PathBuf {
     base.join("orangeos")
 }
 
+pub fn format_platform_name(os: &str, family: &str) -> String {
+    let cap = match os {
+        "windows" => "Windows".to_string(),
+        "linux" => "Linux".to_string(),
+        "macos" => "macOS".to_string(),
+        other => other.to_string(),
+    };
+    if os.eq_ignore_ascii_case(family) || family.is_empty() {
+        cap
+    } else {
+        format!("{cap} ({family})")
+    }
+}
+
+pub fn read_local_clock_and_date() -> (String, String) {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct SystemTime {
+            w_year: u16,
+            w_month: u16,
+            w_day_of_week: u16,
+            w_day: u16,
+            w_hour: u16,
+            w_minute: u16,
+            w_second: u16,
+            w_milliseconds: u16,
+        }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetLocalTime(lp_system_time: *mut SystemTime);
+            fn GetTimeFormatEx(
+                lp_locale_name: *const u16,
+                dw_flags: u32,
+                lp_time: *const SystemTime,
+                lp_format: *const u16,
+                lp_time_str: *mut u16,
+                cch_time: i32,
+            ) -> i32;
+            fn GetDateFormatEx(
+                lp_locale_name: *const u16,
+                dw_flags: u32,
+                lp_date: *const SystemTime,
+                lp_format: *const u16,
+                lp_date_str: *mut u16,
+                cch_date: i32,
+                lp_calendar: *const u16,
+            ) -> i32;
+        }
+        const TIME_NOSECONDS: u32 = 0x0000_0002;
+        let mut st = SystemTime {
+            w_year: 0,
+            w_month: 0,
+            w_day_of_week: 0,
+            w_day: 0,
+            w_hour: 0,
+            w_minute: 0,
+            w_second: 0,
+            w_milliseconds: 0,
+        };
+        unsafe { GetLocalTime(&mut st) };
+
+        let mut time_buf = [0u16; 64];
+        let t_len = unsafe {
+            GetTimeFormatEx(
+                std::ptr::null(),
+                TIME_NOSECONDS,
+                &st,
+                std::ptr::null(),
+                time_buf.as_mut_ptr(),
+                time_buf.len() as i32,
+            )
+        };
+        let time_str = if t_len > 1 {
+            String::from_utf16_lossy(&time_buf[..(t_len as usize - 1)])
+        } else {
+            format!("{:02}:{:02}", st.w_hour, st.w_minute)
+        };
+
+        let date_fmt: Vec<u16> = "ddd, MMM d\0".encode_utf16().collect();
+        let mut date_buf = [0u16; 64];
+        let d_len = unsafe {
+            GetDateFormatEx(
+                std::ptr::null(),
+                0,
+                &st,
+                date_fmt.as_ptr(),
+                date_buf.as_mut_ptr(),
+                date_buf.len() as i32,
+                std::ptr::null(),
+            )
+        };
+        let date_str = if d_len > 1 {
+            String::from_utf16_lossy(&date_buf[..(d_len as usize - 1)])
+        } else {
+            format!("{:04}-{:02}-{:02}", st.w_year, st.w_month, st.w_day)
+        };
+        return (time_str, date_str);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let t = Command::new("date")
+            .arg("+%H:%M")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "00:00".to_string());
+        let d = Command::new("date")
+            .arg("+%a, %b %-d")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "Today".to_string());
+        (t, d)
+    }
+}
+
 pub fn read_system_snapshot() -> SystemSnapshot {
-    let os_name = format!("{} ({})", std::env::consts::OS, std::env::consts::FAMILY);
+    let os_name = format_platform_name(std::env::consts::OS, std::env::consts::FAMILY);
     let arch = std::env::consts::ARCH.to_string();
     let hostname = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
@@ -288,12 +407,16 @@ pub fn read_memory_ratio() -> f32 {
 }
 
 pub fn read_file_preview(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_string())
+        .unwrap_or_else(|| path.display().to_string());
     if path.is_dir() {
-        return format!("Folder: {}", path.display());
+        return format!("Folder: {name}");
     }
     let meta = match fs::metadata(path) {
         Ok(m) => m,
-        Err(e) => return format!("Cannot inspect file: {e}"),
+        Err(e) => return format!("Cannot inspect {name}: {e}"),
     };
     let size = format_size(meta.len());
     let ext = path
@@ -320,52 +443,47 @@ pub fn read_file_preview(path: &Path) -> String {
             | "js"
     );
     if !is_text {
-        return format!(
-            "File: {}\nSize: {size}\nBinary / non-text preview",
-            path.display()
-        );
+        return format!("File: {name}\nSize: {size}\nBinary / non-text preview");
     }
     match fs::read_to_string(path) {
         Ok(content) => {
             let snippet: String = content.chars().take(1200).collect();
-            format!("Size: {size}\n---\n{snippet}")
+            format!("File: {name}\nSize: {size}\n---\n{snippet}")
         }
-        Err(_) => format!("Size: {size}\n(Unable to decode UTF-8 preview)"),
+        Err(_) => format!("File: {name}\nSize: {size}\n(Unable to decode UTF-8 preview)"),
     }
 }
 
 pub fn read_storage_summary() -> String {
     #[cfg(windows)]
     {
-        if let Ok(out) = Command::new("fsutil")
-            .args(["volume", "diskfree", "C:"])
-            .output()
-        {
-            let text = String::from_utf8_lossy(&out.stdout);
-            let mut free_bytes: Option<u64> = None;
-            let mut total_bytes: Option<u64> = None;
-            for line in text.lines() {
-                if let Some((_, val)) = line.split_once(':') {
-                    let digits: String = val
-                        .split('(')
-                        .next()
-                        .unwrap_or("")
-                        .chars()
-                        .filter(|c| c.is_ascii_digit())
-                        .collect();
-                    if let Ok(n) = digits.parse::<u64>() {
-                        if free_bytes.is_none() {
-                            free_bytes = Some(n);
-                        } else if total_bytes.is_none() {
-                            total_bytes = Some(n);
-                            break;
-                        }
-                    }
-                }
-            }
-            if let (Some(free), Some(total)) = (free_bytes, total_bytes) {
-                return format!("{} free of {}", format_size(free), format_size(total));
-            }
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetDiskFreeSpaceExW(
+                lp_directory_name: *const u16,
+                lp_free_bytes_available_to_caller: *mut u64,
+                lp_total_number_of_bytes: *mut u64,
+                lp_total_number_of_free_bytes: *mut u64,
+            ) -> i32;
+        }
+        let drive: Vec<u16> = "C:\\\0".encode_utf16().collect();
+        let mut free_avail = 0u64;
+        let mut total_bytes = 0u64;
+        let mut total_free = 0u64;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                drive.as_ptr(),
+                &mut free_avail,
+                &mut total_bytes,
+                &mut total_free,
+            )
+        };
+        if ok != 0 && total_bytes > 0 {
+            return format!(
+                "{} free of {}",
+                format_size(free_avail),
+                format_size(total_bytes)
+            );
         }
     }
     #[cfg(not(windows))]
@@ -677,5 +795,31 @@ mod tests {
     fn list_directory_reads_workspace() {
         let entries = list_directory_filtered(Path::new("."), "", false).expect("list current dir");
         assert!(!entries.is_empty());
+    }
+
+    #[test]
+    fn platform_name_deduplicates_windows() {
+        assert_eq!(format_platform_name("windows", "windows"), "Windows");
+        assert_eq!(format_platform_name("linux", "unix"), "Linux (unix)");
+    }
+
+    #[test]
+    fn storage_summary_reports_real_capacity() {
+        let s = read_storage_summary();
+        assert_ne!(s, "Unavailable");
+        assert!(s.contains("free of"));
+    }
+
+    #[test]
+    fn local_clock_and_date_non_empty() {
+        let (time, date) = read_local_clock_and_date();
+        assert!(!time.is_empty());
+        assert!(!date.is_empty());
+    }
+
+    #[test]
+    fn file_preview_shows_basename_only() {
+        let p = read_file_preview(Path::new("Cargo.toml"));
+        assert!(p.starts_with("File: Cargo.toml\n"));
     }
 }

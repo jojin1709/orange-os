@@ -212,7 +212,29 @@ fn cmd_shell() -> i32 {
     1
 }
 
+fn check_app_runtime_supported(app: &str, registry_root: &std::path::Path) -> Result<(), String> {
+    let installed = opa_packager::list_installed_apps_in(registry_root);
+    if let Some(m) = installed
+        .into_iter()
+        .find(|m| m.package_id == app || m.name.eq_ignore_ascii_case(app))
+    {
+        if m.runtime != opa_packager::OpaRuntime::Native {
+            return Err(format!(
+                "'{}' uses {} runtime (coming soon — launch blocked)",
+                m.name,
+                m.runtime.label()
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn cmd_run(app: &str) -> i32 {
+    let reg = opa_packager::app_registry_dir();
+    if let Err(msg) = check_app_runtime_supported(app, &reg) {
+        eprintln!("[wso] {msg}");
+        return 1;
+    }
     if !is_orangeos_distro_installed() {
         eprintln!("[wso] '{DISTRO_NAME}' WSL2 distro is not installed. Run `wso setup` first.");
         return 1;
@@ -431,5 +453,23 @@ mod tests {
                 "expo-go-apk"
             ]
         );
+    }
+
+    #[test]
+    fn cli_blocks_non_native_runtime_launch() {
+        let reg = std::env::temp_dir().join(format!("wso_cli_rt_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&reg);
+        let apk = opa_packager::OpaManifest {
+            name: "Expo Dev Client".to_string(),
+            package_id: "dev.expo.client".to_string(),
+            version: "52.0.4".to_string(),
+            runtime: opa_packager::OpaRuntime::AndroidApk,
+            entrypoint: "bin/expo.apk".to_string(),
+            permissions: vec![],
+        };
+        opa_packager::install_manifest_to(&apk, &reg).unwrap();
+        let err = check_app_runtime_supported("dev.expo.client", &reg).unwrap_err();
+        assert!(err.contains("coming soon"));
+        let _ = std::fs::remove_dir_all(&reg);
     }
 }

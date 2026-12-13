@@ -278,11 +278,16 @@ fn to_installed_model(store: &OrangeStore, registry_root: &Path) -> ModelRc<Inst
                 .unwrap_or('A')
                 .to_uppercase()
                 .to_string();
+            let is_builtin = matches!(
+                m.package_id.as_str(),
+                "com.orangeos.notes" | "com.orangeos.terminal"
+            );
             InstalledAppData {
                 package_id: m.package_id.into(),
                 name: m.name.into(),
                 glyph: glyph.into(),
                 runtime: m.runtime.label().into(),
+                is_builtin,
             }
         })
         .collect();
@@ -370,12 +375,35 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_brightness(initial_settings.brightness);
     ui.set_volume(initial_settings.volume);
 
+    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
+    let (init_clock, init_date) = system::read_local_clock_and_date();
+    ui.set_clock_text(init_clock.into());
+    ui.set_date_text(init_date.into());
+    let clock_timer = slint::Timer::default();
+    {
+        let ui_weak = ui.as_weak();
+        clock_timer.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_secs(10),
+            move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    let (t, d) = system::read_local_clock_and_date();
+                    ui.set_clock_text(t.into());
+                    ui.set_date_text(d.into());
+                }
+            },
+        );
+    }
+
     ui.set_store_items(to_store_model(&store.borrow()));
     ui.set_installed_apps(to_installed_model(&store.borrow(), &registry_dir));
     push_notification(
         &ui,
         "System",
-        "OrangeOS 1.1 adaptive desktop session started",
+        format!(
+            "OrangeOS {} adaptive desktop session started",
+            env!("CARGO_PKG_VERSION")
+        ),
     );
 
     // Load persisted Citrus Notes
@@ -881,8 +909,8 @@ fn main() -> Result<(), slint::PlatformError> {
             system::user_home_dir(),
         ]));
         let term_tabs_out = Rc::new(RefCell::new([
-            "OrangeOS 1.2 Terminal (Shell 1).".to_string(),
-            "OrangeOS 1.2 Terminal (Shell 2).".to_string(),
+            format!("OrangeOS {} Terminal (Shell 1).", env!("CARGO_PKG_VERSION")),
+            format!("OrangeOS {} Terminal (Shell 2).", env!("CARGO_PKG_VERSION")),
         ]));
         let term_active = Rc::new(RefCell::new(0usize));
         ui.on_terminal_tab_switch(move |tab| {
@@ -1011,21 +1039,37 @@ fn main() -> Result<(), slint::PlatformError> {
         ui.on_launch_compositor_app(move |pkg_id| {
             if let Some(ui) = ui_weak.upgrade() {
                 let s = store_ref.borrow();
-                let installed = s
+                let found = s
                     .installed_registry_apps(&reg_clone)
                     .into_iter()
-                    .any(|m| m.package_id == pkg_id.as_str());
+                    .find(|m| m.package_id == pkg_id.as_str());
 
-                if pkg_id.as_str() == "com.orangeos.notes" && installed {
-                    let mut m = wm_ref.borrow_mut();
-                    m.open("notes");
-                    m.sync_ui(&ui);
-                } else if installed {
-                    push_notification(
-                        &ui,
-                        "Compositor",
-                        format!("Launched {pkg_id} via orange-compositor"),
-                    );
+                if let Some(manifest) = found {
+                    if manifest.runtime != opa_packager::OpaRuntime::Native {
+                        push_notification(
+                            &ui,
+                            "Runtime",
+                            format!(
+                                "{} ({}) — coming soon, launch blocked",
+                                manifest.name,
+                                manifest.runtime.label()
+                            ),
+                        );
+                    } else if manifest.package_id == "com.orangeos.notes" {
+                        let mut m = wm_ref.borrow_mut();
+                        m.open("notes");
+                        m.sync_ui(&ui);
+                    } else if manifest.package_id == "com.orangeos.terminal" {
+                        let mut m = wm_ref.borrow_mut();
+                        m.open("terminal");
+                        m.sync_ui(&ui);
+                    } else {
+                        push_notification(
+                            &ui,
+                            "Compositor",
+                            format!("Launched {} via orange-compositor", manifest.package_id),
+                        );
+                    }
                 } else {
                     let mut m = wm_ref.borrow_mut();
                     m.open("store");
