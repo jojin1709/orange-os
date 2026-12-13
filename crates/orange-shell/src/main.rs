@@ -1,3 +1,4 @@
+mod installer;
 mod store;
 mod system;
 
@@ -358,6 +359,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let data_dir = system::orangeos_data_dir();
+    system::install_crash_hook(data_dir.clone());
     let registry_dir = opa_packager::app_registry_dir();
     let store = Rc::new(RefCell::new(OrangeStore::load_from_registry(&registry_dir)));
     let wm = Rc::new(RefCell::new(WindowManager::new()));
@@ -374,6 +376,15 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_bluetooth_enabled(initial_settings.bluetooth_enabled);
     ui.set_brightness(initial_settings.brightness);
     ui.set_volume(initial_settings.volume);
+    if !initial_settings.timezone.is_empty() {
+        let _ = system::apply_timezone(&initial_settings.timezone);
+    }
+    ui.set_current_timezone(initial_settings.timezone.into());
+    let tz_list: Vec<slint::SharedString> = system::list_timezones()
+        .into_iter()
+        .map(slint::SharedString::from)
+        .collect();
+    ui.set_available_timezones(ModelRc::new(VecModel::from(tz_list)));
 
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
     let (init_clock, init_date) = system::read_local_clock_and_date();
@@ -481,6 +492,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     bluetooth_enabled: ui.get_bluetooth_enabled(),
                     brightness: ui.get_brightness(),
                     volume: ui.get_volume(),
+                    timezone: ui.get_current_timezone().to_string(),
                 };
                 system::save_settings(&cfg_dir, &s);
             }
@@ -740,7 +752,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui.as_weak();
         let notes_ref = Rc::clone(&notes_state);
-        let ndir = data_dir;
+        let ndir = data_dir.clone();
         ui.on_delete_note(move |idx| {
             let mut list = notes_ref.borrow_mut();
             let i = idx as usize;
@@ -1047,6 +1059,147 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.set_unread_notifications(0);
                 ui.set_notifications(ModelRc::new(VecModel::<NotificationItemData>::default()));
+            }
+        });
+    }
+
+    // Timezone selection
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_dir = data_dir.clone();
+        ui.on_select_timezone(move |tz| {
+            if let Some(ui) = ui_weak.upgrade() {
+                match system::apply_timezone(tz.as_str()) {
+                    Ok(msg) => {
+                        ui.set_current_timezone(tz.clone());
+                        let (t, d) = system::read_local_clock_and_date();
+                        ui.set_clock_text(t.into());
+                        ui.set_date_text(d.into());
+                        let s = ShellSettings {
+                            user_name: ui.get_user_name().to_string(),
+                            wallpaper_id: ui.get_wallpaper_id(),
+                            accent_id: ui.get_accent_id(),
+                            slate_theme: ui.get_slate_theme(),
+                            text_scale: ui.get_text_scale(),
+                            reduced_motion: ui.get_reduced_motion(),
+                            wifi_enabled: ui.get_wifi_enabled(),
+                            bluetooth_enabled: ui.get_bluetooth_enabled(),
+                            brightness: ui.get_brightness(),
+                            volume: ui.get_volume(),
+                            timezone: tz.to_string(),
+                        };
+                        system::save_settings(&cfg_dir, &s);
+                        push_notification(&ui, "Time Zone", msg);
+                    }
+                    Err(err) => push_notification(&ui, "Time Zone", err),
+                }
+            }
+        });
+    }
+
+    // Power actions (Shutdown / Reboot)
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_power_action(move |action| {
+            if let Some(ui) = ui_weak.upgrade() {
+                match system::trigger_power_action(action.as_str()) {
+                    Ok(msg) => push_notification(&ui, "Power", msg),
+                    Err(err) => push_notification(&ui, "Power", err),
+                }
+            }
+        });
+    }
+
+    // Installer: refresh disks & run install
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_refresh_install_disks(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                match installer::list_install_candidates() {
+                    Ok((disks, req_bytes)) => {
+                        let model: Vec<DiskItemData> = disks
+                            .into_iter()
+                            .map(|d| DiskItemData {
+                                name: d.name.into(),
+                                path: d.path.into(),
+                                size_label: d.size_label.into(),
+                                model: d.model.into(),
+                                transport: d.transport.into(),
+                                has_partitions: d.has_partitions,
+                                selectable: d.selectable,
+                                refusal_reason: d.refusal_reason.unwrap_or_default().into(),
+                            })
+                            .collect();
+                        ui.set_install_disks(ModelRc::new(VecModel::from(model)));
+                        ui.set_install_status_text(
+                            format!(
+                                "Minimum required disk size: {}. Select a target disk (none preselected).",
+                                installer::format_disk_size(req_bytes)
+                            )
+                            .into(),
+                        );
+                    }
+                    Err(err) => {
+                        ui.set_install_disks(ModelRc::new(VecModel::<DiskItemData>::default()));
+                        ui.set_install_status_text(err.into());
+                    }
+                }
+            }
+        });
+    }
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_run_disk_install(move |disk_path, disk_name, confirm| {
+            if let Some(ui) = ui_weak.upgrade() {
+                if ui.get_install_running() {
+                    return;
+                }
+                ui.set_install_running(true);
+                ui.set_install_status_text("Starting installation...".into());
+                let ui_weak_bg = ui_weak.clone();
+                let d_path = disk_path.to_string();
+                let d_name = disk_name.to_string();
+                let typed = confirm.to_string();
+                std::thread::spawn(move || {
+                    let res = installer::run_install(&d_path, &d_name, &typed, |step_msg| {
+                        let msg = step_msg.to_string();
+                        let ui_step = ui_weak_bg.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = ui_step.upgrade() {
+                                ui.set_install_status_text(msg.into());
+                            }
+                        });
+                    });
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = ui_weak_bg.upgrade() {
+                            ui.set_install_running(false);
+                            match res {
+                                Ok(done_msg) => {
+                                    ui.set_install_status_text(done_msg.clone().into());
+                                    push_notification(&ui, "Installer", done_msg);
+                                }
+                                Err(err_msg) => {
+                                    ui.set_install_status_text(err_msg.clone().into());
+                                    push_notification(&ui, "Installer Error", err_msg);
+                                }
+                            }
+                        }
+                    });
+                });
+            }
+        });
+    }
+
+    // Monitor Logs & Crash Reports tab
+    {
+        let ui_weak = ui.as_weak();
+        let cfg_dir = data_dir.clone();
+        ui.on_select_monitor_tab(move |tab| {
+            if let Some(ui) = ui_weak.upgrade() {
+                if tab.as_str() != "overview" {
+                    let logs = system::read_system_logs(&cfg_dir, tab.as_str());
+                    ui.set_monitor_logs_text(logs.into());
+                }
             }
         });
     }

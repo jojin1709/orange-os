@@ -59,6 +59,7 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
     linux-lts openrc alpine-base busybox-static eudev udev-init-scripts \
     seatd libseat libinput libxkbcommon fontconfig freetype ttf-dejavu \
     mesa-dri-gallium mesa-egl mesa-gbm libdrm \
+    lsblk sfdisk e2fsprogs grub grub-bios tzdata \
     curl build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev
@@ -114,8 +115,11 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
 cat > "${ROOTFS_DIR}/root/.profile" <<'PROFEOF'
 if [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export XDG_RUNTIME_DIR=/run/user/0
-  mkdir -p "$XDG_RUNTIME_DIR"
+  mkdir -p "$XDG_RUNTIME_DIR" /var/log
   chmod 0700 "$XDG_RUNTIME_DIR"
+  if [ -f /etc/TZ ]; then
+    export TZ="$(cat /etc/TZ)"
+  fi
   for _m in bochs virtio_gpu evdev psmouse atkbd uhci_hcd ehci_hcd xhci_pci usbhid hid_generic; do
     modprobe "$_m" 2>/dev/null || true
   done
@@ -123,7 +127,7 @@ if [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
     [ -S /run/seatd.sock ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; } && break
     sleep 0.5
   done
-  exec /usr/local/bin/orange-compositor --drm 2>&1 | tee /tmp/orangeos.log
+  exec /usr/local/bin/orange-compositor --drm 2>&1 | tee /var/log/orangeos.log
 fi
 PROFEOF
 
@@ -142,7 +146,7 @@ if [[ -d "${ROOTFS_DIR}/lib/modules" ]]; then
   mkdir -p "${INITRD_DIR}/lib/modules"
   cp -a "${ROOTFS_DIR}/lib/modules/"* "${INITRD_DIR}/lib/modules/"
 fi
-for cmd in sh ash mount umount switch_root mkdir sleep cat ls modprobe depmod insmod uname mdev echo test "["; do
+for cmd in sh ash mount umount switch_root mkdir sleep cat ls modprobe depmod insmod uname mdev echo test "[" blkid findfs; do
   ln -sf busybox "${INITRD_DIR}/bin/${cmd}"
 done
 
@@ -158,15 +162,60 @@ echo "[orangeos-init] Loading storage & filesystem modules..."
 KVER=$(uname -r)
 if [ -d "/lib/modules/${KVER}" ]; then
   depmod -a "${KVER}" 2>/dev/null || true
-  for m in ata_piix ahci libahci sd_mod sr_mod cdrom isofs squashfs overlay loop virtio_pci virtio_blk virtio_scsi; do
+  for m in ata_piix ahci libahci sd_mod sr_mod cdrom isofs squashfs overlay loop virtio_pci virtio_blk virtio_scsi ext4 mbcache jbd2 crc32c_generic crc16 uas usb_storage ehci_hcd xhci_pci uhci_hcd; do
     modprobe "$m" 2>/dev/null || true
   done
+fi
+mdev -s || true
+
+ROOT_UUID=""
+for param in $(cat /proc/cmdline); do
+  case "$param" in
+    root=UUID=*)
+      ROOT_UUID="${param#root=UUID=}"
+      ;;
+  esac
+done
+
+if [ -n "$ROOT_UUID" ]; then
+  echo "[orangeos-init] Booting installed OrangeOS root (UUID=${ROOT_UUID})..."
+  ROOT_DEV=""
+  for try in 1 2 3 4 5 6 7 8 9 10; do
+    mdev -s || true
+    ROOT_DEV=$(findfs "UUID=${ROOT_UUID}" 2>/dev/null || true)
+    if [ -n "$ROOT_DEV" ] && [ -b "$ROOT_DEV" ]; then
+      break
+    fi
+    ROOT_DEV=""
+    sleep 1
+  done
+
+  if [ -z "$ROOT_DEV" ]; then
+    echo "" > /dev/tty0 2>/dev/null || true
+    echo "[orangeos-init] ERROR: Root partition UUID=${ROOT_UUID} not found!" | tee /dev/tty0 2>/dev/null || true
+    echo "[orangeos-init] Dropping to recovery shell." | tee /dev/tty0 2>/dev/null || true
+    exec /bin/sh
+  fi
+
+  if ! mount -t ext4 -o rw "$ROOT_DEV" /newroot; then
+    echo "[orangeos-init] ERROR: Failed to mount ext4 root ${ROOT_DEV}!" | tee /dev/tty0 2>/dev/null || true
+    exec /bin/sh
+  fi
+
+  mkdir -p /newroot/proc /newroot/sys /newroot/dev
+  mount --move /proc /newroot/proc
+  mount --move /sys /newroot/sys
+  mount --move /dev /newroot/dev
+
+  echo "[orangeos-init] Switching root to installed OrangeOS..."
+  exec switch_root /newroot /sbin/init
 fi
 
 echo "[orangeos-init] Searching for OrangeOS live media..."
 FOUND=""
 for try in 1 2 3 4 5 6 7 8 9 10; do
-  for dev in /dev/sr* /dev/cdrom* /dev/vd* /dev/sd*; do
+  mdev -s || true
+  for dev in /dev/sr* /dev/cdrom* /dev/vd* /dev/sd* /dev/nvme*; do
     [ -b "$dev" ] || continue
     if mount -o ro "$dev" /mnt 2>/dev/null; then
       if [ -f /mnt/live/filesystem.squashfs ]; then
@@ -181,7 +230,7 @@ for try in 1 2 3 4 5 6 7 8 9 10; do
 done
 
 if [ -z "$FOUND" ]; then
-  echo "[orangeos-init] ERROR: /live/filesystem.squashfs not found! Dropping to shell."
+  echo "[orangeos-init] ERROR: /live/filesystem.squashfs not found! Dropping to shell." | tee /dev/tty0 2>/dev/null || true
   exec /bin/sh
 fi
 
@@ -190,10 +239,12 @@ mount -t tmpfs tmpfs /rw
 mkdir -p /rw/upper /rw/work
 mount -t overlay overlay -o lowerdir=/ro,upperdir=/rw/upper,workdir=/rw/work /newroot
 
-mkdir -p /newroot/proc /newroot/sys /newroot/dev
+mkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/media/orangeos-live
 mount --move /proc /newroot/proc
 mount --move /sys /newroot/sys
 mount --move /dev /newroot/dev
+mount --move /mnt /newroot/media/orangeos-live
+echo "$FOUND" > /newroot/etc/orangeos-boot-device
 
 echo "[orangeos-init] Switching root to OrangeOS OpenRC..."
 exec switch_root /newroot /sbin/init

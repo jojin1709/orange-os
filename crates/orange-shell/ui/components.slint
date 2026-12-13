@@ -5,11 +5,13 @@ export component OrangeButton inherits Rectangle {
     in property <string> label;
     in property <string> variant: "secondary"; // "primary" | "secondary" | "ghost" | "danger"
     in property <bool> compact: false;
+    in property <bool> enabled: true;
     callback clicked();
 
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { root.clicked(); }
+    accessible-action-default => { if (root.enabled) { root.clicked(); } }
+    opacity: root.enabled ? 1.0 : 0.45;
 
     height: compact ? 28px : 34px;
     border-radius: OrangeTheme.radius-control;
@@ -42,20 +44,23 @@ export component OrangeButton inherits Rectangle {
     fs := FocusScope {
         width: 100%;
         height: 100%;
+        enabled: root.enabled;
         ta := TouchArea {
-            mouse-cursor: pointer;
+            mouse-cursor: root.enabled ? pointer : default;
             clicked => {
-                fs.focus();
-                root.clicked();
+                if (root.enabled) {
+                    fs.focus();
+                    root.clicked();
+                }
             }
         }
         KeyBinding {
             keys: @keys(Return);
-            activated => { root.clicked(); }
+            activated => { if (root.enabled) { root.clicked(); } }
         }
         KeyBinding {
             keys: @keys(Space);
-            activated => { root.clicked(); }
+            activated => { if (root.enabled) { root.clicked(); } }
         }
     }
 }

@@ -38,6 +38,7 @@ pub struct ShellSettings {
     pub bluetooth_enabled: bool,
     pub brightness: f32,
     pub volume: f32,
+    pub timezone: String,
 }
 
 impl Default for ShellSettings {
@@ -53,6 +54,7 @@ impl Default for ShellSettings {
             bluetooth_enabled: true,
             brightness: 1.0,
             volume: 0.75,
+            timezone: detect_current_timezone(),
         }
     }
 }
@@ -827,6 +829,7 @@ fn is_corrupt_settings_text(raw: &str) -> bool {
                 v == "true" || v == "false"
             }
             "text_scale" | "brightness" | "volume" => v.parse::<f32>().is_ok(),
+            "timezone" => !v.is_empty(),
             _ => false,
         };
         if !valid {
@@ -898,6 +901,7 @@ pub fn load_settings(data_dir: &Path) -> ShellSettings {
                     "bluetooth_enabled" => s.bluetooth_enabled = v.trim() != "false",
                     "brightness" => s.brightness = v.trim().parse().unwrap_or(1.0),
                     "volume" => s.volume = v.trim().parse().unwrap_or(0.75),
+                    "timezone" if !v.trim().is_empty() => s.timezone = v.trim().to_string(),
                     _ => {}
                 }
             }
@@ -910,7 +914,7 @@ pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
     let path = data_dir.join("settings.conf");
     backup_if_corrupt(&path, true);
     let content = format!(
-        "user_name={}\nwallpaper_id={}\naccent_id={}\nslate_theme={}\ntext_scale={:.2}\nreduced_motion={}\nwifi_enabled={}\nbluetooth_enabled={}\nbrightness={:.2}\nvolume={:.2}\n",
+        "user_name={}\nwallpaper_id={}\naccent_id={}\nslate_theme={}\ntext_scale={:.2}\nreduced_motion={}\nwifi_enabled={}\nbluetooth_enabled={}\nbrightness={:.2}\nvolume={:.2}\ntimezone={}\n",
         s.user_name.replace(['\r', '\n'], ""),
         s.wallpaper_id,
         s.accent_id,
@@ -920,7 +924,8 @@ pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
         s.wifi_enabled,
         s.bluetooth_enabled,
         s.brightness,
-        s.volume
+        s.volume,
+        s.timezone.replace(['\r', '\n'], "")
     );
     let _ = atomic_write(&path, content.as_bytes());
 }
@@ -966,6 +971,7 @@ mod tests {
             bluetooth_enabled: true,
             brightness: 0.85,
             volume: 0.5,
+            timezone: "UTC".to_string(),
         };
         save_settings(&tmp, &s);
         let reloaded = load_settings(&tmp);
@@ -1139,5 +1145,300 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn timezone_validation_and_persistence_work() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_tz_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let mut s = ShellSettings::default();
+        s.timezone = "Asia/Kolkata".to_string();
+        save_settings(&tmp, &s);
+        let loaded = load_settings(&tmp);
+        assert_eq!(loaded.timezone, "Asia/Kolkata");
+        assert!(validate_timezone_name("../etc/passwd").is_err());
+        assert!(validate_timezone_name("Asia/Kolkata").is_ok());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn log_sanitization_redacts_secrets_and_reads_crash_reports() {
+        let raw =
+            "Boot OK\npassword=supersecret123\nnotes_content=my private diary\nNormal log line";
+        let clean = sanitize_log_text(raw);
+        assert!(clean.contains("Boot OK"));
+        assert!(clean.contains("Normal log line"));
+        assert!(!clean.contains("supersecret123"));
+        assert!(!clean.contains("my private diary"));
+
+        let tmp = std::env::temp_dir().join(format!("orangeos_crash_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        write_crash_report(
+            &tmp,
+            "main",
+            "crates/orange-shell/src/main.rs:42",
+            "test panic",
+        );
+        let crashes = read_system_logs(&tmp, "crashes");
+        assert!(crashes.contains("test panic"));
+        assert!(crashes.contains("crates/orange-shell/src/main.rs:42"));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+pub fn detect_current_timezone() -> String {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(tz) = fs::read_to_string("/etc/TZ") {
+            let trimmed = tz.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        if let Ok(tz) = std::env::var("TZ") {
+            let trimmed = tz.trim();
+            if !trimmed.is_empty() {
+                return trimmed.to_string();
+            }
+        }
+        "UTC".to_string()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        "Local (Windows Host)".to_string()
+    }
+}
+
+pub fn list_timezones() -> Vec<String> {
+    let base = vec![
+        "UTC",
+        "Asia/Kolkata",
+        "America/New_York",
+        "America/Chicago",
+        "America/Los_Angeles",
+        "Europe/London",
+        "Europe/Berlin",
+        "Europe/Paris",
+        "Asia/Tokyo",
+        "Asia/Singapore",
+        "Australia/Sydney",
+    ];
+    #[cfg(target_os = "linux")]
+    {
+        let mut out: Vec<String> = base
+            .into_iter()
+            .filter(|tz| *tz == "UTC" || Path::new("/usr/share/zoneinfo").join(tz).exists())
+            .map(str::to_string)
+            .collect();
+        if out.is_empty() {
+            out.push("UTC".to_string());
+        }
+        out
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        base.into_iter().map(str::to_string).collect()
+    }
+}
+
+pub fn validate_timezone_name(tz: &str) -> Result<String, String> {
+    let trimmed = tz.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.starts_with('/')
+        || trimmed.contains('\\')
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-' | '+'))
+    {
+        return Err("Invalid timezone identifier.".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn apply_timezone(tz: &str) -> Result<String, String> {
+    let clean = validate_timezone_name(tz)?;
+    #[cfg(not(target_os = "linux"))]
+    {
+        Ok(format!(
+            "Timezone preference saved ({clean}); Windows host controls system clock."
+        ))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let zone_file = Path::new("/usr/share/zoneinfo").join(&clean);
+        if !zone_file.exists() {
+            return Err(format!("Timezone data not found for {clean}"));
+        }
+        let _ = fs::remove_file("/etc/localtime");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&zone_file, "/etc/localtime")
+            .map_err(|e| format!("Failed to link /etc/localtime: {e}"))?;
+        let _ = atomic_write(Path::new("/etc/TZ"), format!("{clean}\n").as_bytes());
+        std::env::set_var("TZ", &clean);
+        Ok(format!("Timezone updated to {clean}"))
+    }
+}
+
+pub fn trigger_power_action(action: &str) -> Result<String, String> {
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = action;
+        Err(
+            "Shutdown and reboot are only active when running OrangeOS on Linux / QEMU."
+                .to_string(),
+        )
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let bin = match action {
+            "shutdown" => "/sbin/poweroff",
+            "reboot" => "/sbin/reboot",
+            _ => return Err("Unsupported power action.".to_string()),
+        };
+        Command::new(bin)
+            .spawn()
+            .map_err(|e| format!("Failed to invoke {bin}: {e}"))?;
+        Ok(format!("Initiating {action}..."))
+    }
+}
+
+pub fn sanitize_log_text(raw: &str) -> String {
+    let mut lines = Vec::new();
+    for line in raw.lines() {
+        let lower = line.to_ascii_lowercase();
+        if lower.contains("password=")
+            || lower.contains("secret=")
+            || lower.contains("token=")
+            || lower.contains("notes_content=")
+            || lower.contains("notes.txt")
+        {
+            lines.push("[REDACTED SENSITIVE ENTRY]".to_string());
+        } else {
+            lines.push(line.to_string());
+        }
+    }
+    let joined = lines.join("\n");
+    if joined.len() > 32 * 1024 {
+        let start = joined.len() - 32 * 1024;
+        format!("...[truncated]...\n{}", &joined[start..])
+    } else {
+        joined
+    }
+}
+
+pub fn write_crash_report(data_dir: &Path, thread: &str, location: &str, message: &str) {
+    let crashes_dir = data_dir.join("crashes");
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = crashes_dir.join(format!("crash-{ts}.log"));
+    let clean_msg = sanitize_log_text(message);
+    let report = format!(
+        "OrangeOS Crash Report\nTimestamp: {ts}\nVersion: {}\nPlatform: {}\nThread: {thread}\nLocation: {location}\nMessage: {clean_msg}\n",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    );
+    let _ = atomic_write(&path, report.as_bytes());
+}
+
+pub fn install_crash_hook(data_dir: PathBuf) {
+    std::panic::set_hook(Box::new(move |info| {
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
+        let location = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown".to_string());
+        let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "panic payload".to_string()
+        };
+        write_crash_report(&data_dir, &thread, &location, &msg);
+        eprintln!("[orange-shell panic] {location}: {msg}");
+    }));
+}
+
+pub fn read_system_logs(data_dir: &Path, kind: &str) -> String {
+    match kind {
+        "shell" => {
+            #[cfg(target_os = "linux")]
+            {
+                for p in ["/var/log/orangeos.log", "/tmp/orangeos.log"] {
+                    if let Ok(raw) = fs::read_to_string(p) {
+                        if !raw.trim().is_empty() {
+                            return sanitize_log_text(&raw);
+                        }
+                    }
+                }
+                "No OrangeOS compositor/shell log entries found yet.".to_string()
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                format!(
+                    "OrangeOS Shell {} running on {} ({}).\nData directory: {}\nNote contents and passwords are never written to logs.",
+                    env!("CARGO_PKG_VERSION"),
+                    std::env::consts::OS,
+                    std::env::consts::ARCH,
+                    data_dir.display()
+                )
+            }
+        }
+        "crashes" => {
+            let crashes_dir = data_dir.join("crashes");
+            let Ok(entries) = fs::read_dir(&crashes_dir) else {
+                return "No crash reports recorded.".to_string();
+            };
+            let mut files: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("log"))
+                .collect();
+            files.sort();
+            files.reverse();
+            if files.is_empty() {
+                return "No crash reports recorded.".to_string();
+            }
+            let mut out = String::new();
+            for p in files.into_iter().take(5) {
+                if let Ok(raw) = fs::read_to_string(&p) {
+                    out.push_str(&format!(
+                        "=== {} ===\n{}\n\n",
+                        p.file_name().unwrap_or_default().to_string_lossy(),
+                        sanitize_log_text(&raw)
+                    ));
+                }
+            }
+            out.trim().to_string()
+        }
+        _ => {
+            #[cfg(target_os = "linux")]
+            {
+                if let Ok(raw) = fs::read_to_string("/var/log/messages") {
+                    if !raw.trim().is_empty() {
+                        return sanitize_log_text(&raw);
+                    }
+                }
+                if let Ok(out) = Command::new("dmesg").output() {
+                    if out.status.success() {
+                        let txt = String::from_utf8_lossy(&out.stdout);
+                        let tail: Vec<&str> = txt.lines().rev().take(80).collect();
+                        let ordered: Vec<&str> = tail.into_iter().rev().collect();
+                        return sanitize_log_text(&ordered.join("\n"));
+                    }
+                }
+                "No kernel or system log entries available.".to_string()
+            }
+            #[cfg(not(target_os = "linux"))]
+            {
+                "System kernel logs (dmesg / /var/log/messages) are available when booted on Linux / QEMU.".to_string()
+            }
+        }
     }
 }
