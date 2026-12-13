@@ -42,9 +42,17 @@
 
 ## Screenshots
 
-**OrangeOS Desktop & Orange Store (Native Slint UI)**
+**OrangeOS Desktop & Settings (Native Slint UI)**
+
+![OrangeOS Desktop and Settings](assets/screenshots/orangeos-desktop-home.png)
+
+**OrangeOS Desktop & Orange Store**
 
 ![OrangeOS Desktop and Orange Store](assets/screenshots/orangeos-desktop-store.png)
+
+**OrangeOS Compact Mobile View**
+
+<p align="center"><img src="assets/screenshots/orangeos-mobile-home.png" width="380" alt="OrangeOS Compact Mobile View"></p>
 
 ---
 
