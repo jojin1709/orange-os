@@ -87,10 +87,20 @@ cp "${SCRIPT_DIR}/grub/grub.cfg" "${ISO_STAGING}/boot/grub/grub.cfg"
 chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add udev sysinit
   rc-update add seatd default
-  rc-update add orangeos default
   mkdir -p /root/.local/share/orangeos/apps
   printf "drm\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
 '
+
+cat > "${ROOTFS_DIR}/root/.profile" <<'PROFEOF'
+if [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
+  export XDG_RUNTIME_DIR=/run/user/0
+  mkdir -p "$XDG_RUNTIME_DIR"
+  chmod 0700 "$XDG_RUNTIME_DIR"
+  modprobe virtio_gpu 2>/dev/null || true
+  modprobe evdev 2>/dev/null || true
+  exec /usr/local/bin/orange-compositor --drm 2>&1 | tee /tmp/orangeos.log
+fi
+PROFEOF
 
 echo "[6/7] Exporting dist/orangeos-wsl.tar.gz..."
 umount -lf "${ROOTFS_DIR}/dev" "${ROOTFS_DIR}/proc" "${ROOTFS_DIR}/sys" 2>/dev/null || true

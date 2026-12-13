@@ -9,7 +9,7 @@ opa-packager = { path = "../opa-packager" }
 slint = "1.19"
 
 [target.'cfg(target_os = "linux")'.dependencies]
-slint = { version = "1.19", features = ["backend-linuxkms", "renderer-software"] }
+slint = { version = "1.19", features = ["backend-linuxkms", "backend-linuxkms-noseat", "renderer-software"] }
 
 [build-dependencies]
 slint-build = "1.19"
