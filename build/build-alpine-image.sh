@@ -96,7 +96,7 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add udev sysinit
   rc-update add seatd sysinit
   mkdir -p /root/.local/share/orangeos/apps
-  printf "drm\nbochs\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
+  printf "drm\nbochs\nvirtio_gpu\nevdev\npsmouse\natkbd\nuhci_hcd\nehci_hcd\nxhci_pci\nusbhid\nhid_generic\n" >> /etc/modules
 '
 
 cat > "${ROOTFS_DIR}/root/.profile" <<'PROFEOF'
@@ -104,9 +104,9 @@ if [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export XDG_RUNTIME_DIR=/run/user/0
   mkdir -p "$XDG_RUNTIME_DIR"
   chmod 0700 "$XDG_RUNTIME_DIR"
-  modprobe bochs 2>/dev/null || true
-  modprobe virtio_gpu 2>/dev/null || true
-  modprobe evdev 2>/dev/null || true
+  for _m in bochs virtio_gpu evdev psmouse atkbd uhci_hcd ehci_hcd xhci_pci usbhid hid_generic; do
+    modprobe "$_m" 2>/dev/null || true
+  done
   for _i in 1 2 3 4 5 6 7 8 9 10; do
     [ -S /run/seatd.sock ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; } && break
     sleep 0.5
