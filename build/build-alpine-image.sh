@@ -46,6 +46,7 @@ echo "[3/7] Copying OrangeOS workspace into chroot..."
 mkdir -p "${ROOTFS_DIR}/src/orangeos-system"
 cp -a "${WORKSPACE_ROOT}/Cargo.toml" "${ROOTFS_DIR}/src/orangeos-system/"
 cp -a "${WORKSPACE_ROOT}/crates" "${ROOTFS_DIR}/src/orangeos-system/"
+cp -a "${WORKSPACE_ROOT}/assets" "${ROOTFS_DIR}/src/orangeos-system/"
 
 mount --bind /dev "${ROOTFS_DIR}/dev"
 mount --bind /proc "${ROOTFS_DIR}/proc"

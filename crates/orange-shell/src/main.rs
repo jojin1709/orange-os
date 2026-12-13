@@ -368,6 +368,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let initial_settings = system::load_settings(&data_dir);
     ui.set_user_name(initial_settings.user_name.into());
     ui.set_wallpaper_id(initial_settings.wallpaper_id);
+    ui.global::<OrangeTheme>()
+        .set_theme_id(initial_settings.wallpaper_id);
     ui.set_accent_id(initial_settings.accent_id);
     ui.set_slate_theme(initial_settings.slate_theme);
     ui.set_text_scale(initial_settings.text_scale);
@@ -408,14 +410,6 @@ fn main() -> Result<(), slint::PlatformError> {
 
     ui.set_store_items(to_store_model(&store.borrow()));
     ui.set_installed_apps(to_installed_model(&store.borrow(), &registry_dir));
-    push_notification(
-        &ui,
-        "System",
-        format!(
-            "OrangeOS {} adaptive desktop session started",
-            env!("CARGO_PKG_VERSION")
-        ),
-    );
 
     // Load persisted Citrus Notes
     let notes_state = Rc::new(RefCell::new(system::load_notes(&data_dir)));
@@ -481,6 +475,8 @@ fn main() -> Result<(), slint::PlatformError> {
         let cfg_dir = data_dir.clone();
         ui.on_settings_changed(move || {
             if let Some(ui) = ui_weak.upgrade() {
+                ui.global::<OrangeTheme>()
+                    .set_theme_id(ui.get_wallpaper_id());
                 let s = ShellSettings {
                     user_name: ui.get_user_name().to_string(),
                     wallpaper_id: ui.get_wallpaper_id(),

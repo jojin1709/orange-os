@@ -1,34 +1,37 @@
 export global OrangeTheme {
-    // Layered Obsidian / Charcoal Surfaces (Fluent 2 / GNOME dark hierarchy)
-    out property <color> bg-desktop: #090a0e;
-    out property <color> bg-base: #0b0c10;
-    out property <color> bg-window: #11131a;
-    out property <color> bg-surface: #161922;
-    out property <color> bg-elevated: #1d212d;
-    out property <color> bg-hover: #252a39;
-    out property <color> bg-input: #0c0e14;
+    // Active theme: 0 = Obsidian Sunset (default dark) | 1 = Citrus Glass (light) | 2 = Minimal Pro (charcoal)
+    in-out property <int> theme-id: 0;
+
+    // Layered Surfaces (reactive to theme-id)
+    out property <color> bg-desktop: theme-id == 1 ? #f3f4f6 : (theme-id == 2 ? #0d0e11 : #090a0e);
+    out property <color> bg-base: theme-id == 1 ? #f8fafc : (theme-id == 2 ? #101116 : #0b0c10);
+    out property <color> bg-window: theme-id == 1 ? #ffffffeb : (theme-id == 2 ? #14151af5 : #11131af2);
+    out property <color> bg-surface: theme-id == 1 ? #f3f4f6eb : (theme-id == 2 ? #1a1c22eb : #161922eb);
+    out property <color> bg-elevated: theme-id == 1 ? #e5e7ebeb : (theme-id == 2 ? #22252eeb : #1d212deb);
+    out property <color> bg-hover: theme-id == 1 ? #d1d5db : (theme-id == 2 ? #2c303c : #252a39);
+    out property <color> bg-input: theme-id == 1 ? #ffffff : (theme-id == 2 ? #111217 : #0c0e14);
 
     // Restrained Citrus-Orange Accent
     out property <color> accent: #ff7a1a;
     out property <color> accent-hover: #ff8e3c;
-    out property <color> accent-soft: #ff7a1a20;
-    out property <color> accent-border: #ff7a1a55;
+    out property <color> accent-soft: theme-id == 1 ? #ff7a1a24 : #ff7a1a20;
+    out property <color> accent-border: #ff7a1a66;
     out property <color> focus-ring: #ff9a4d;
 
     // Structural Hairlines
-    out property <color> border-subtle: #ffffff12;
-    out property <color> border-strong: #ffffff24;
+    out property <color> border-subtle: theme-id == 1 ? #00000018 : #ffffff14;
+    out property <color> border-strong: theme-id == 1 ? #0000002a : #ffffff26;
 
     // Text Ramp
-    out property <color> text-primary: #f3f4f6;
-    out property <color> text-secondary: #9ca3af;
-    out property <color> text-muted: #6b7280;
+    out property <color> text-primary: theme-id == 1 ? #111827 : #f3f4f6;
+    out property <color> text-secondary: theme-id == 1 ? #4b5563 : #9ca3af;
+    out property <color> text-muted: theme-id == 1 ? #6b7280 : #6b7280;
 
     // Semantic Status
-    out property <color> success: #34d399;
-    out property <color> info: #38bdf8;
-    out property <color> warning: #fbbf24;
-    out property <color> danger: #f87171;
+    out property <color> success: theme-id == 1 ? #059669 : #34d399;
+    out property <color> info: theme-id == 1 ? #0284c7 : #38bdf8;
+    out property <color> warning: theme-id == 1 ? #d97706 : #fbbf24;
+    out property <color> danger: theme-id == 1 ? #dc2626 : #f87171;
 
     // 4px Spacing System
     out property <length> space-xs: 4px;
@@ -51,12 +54,12 @@ export global OrangeTheme {
     out property <length> type-body: 13px;
     out property <length> type-caption: 11.5px;
 
-    // Compatibility aliases
-    out property <color> obsidian: #0b0c10;
-    out property <color> obsidian-elevated: #161922;
+    // Compatibility & Frosted Panel Tokens
+    out property <color> obsidian: theme-id == 1 ? #f8fafc : #0b0c10;
+    out property <color> obsidian-elevated: theme-id == 1 ? #ffffff : #161922;
     out property <color> sunset-orange: #ff7a1a;
-    out property <color> sunset-amber: #ffb067;
-    out property <color> glass-bg: #161922f2;
-    out property <color> glass-border: #ffffff1c;
-    out property <color> glass-dark: #090a0ef2;
+    out property <color> sunset-amber: theme-id == 1 ? #ea580c : #ffb067;
+    out property <color> glass-bg: theme-id == 1 ? #fffffff0 : (theme-id == 2 ? #181a20f2 : #161922f2);
+    out property <color> glass-border: theme-id == 1 ? #0000001e : #ffffff1c;
+    out property <color> glass-dark: theme-id == 1 ? #f3f4f6eb : (theme-id == 2 ? #101116eb : #090a0eeb);
 }
