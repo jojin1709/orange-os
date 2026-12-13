@@ -47,7 +47,14 @@ pub struct TouchPoint {
 
 /// Critically-damped spring step used for window minimize/maximize & gesture transitions.
 #[allow(dead_code)]
-pub fn spring_step(current: f32, target: f32, velocity: &mut f32, stiffness: f32, damping: f32, dt: f32) -> f32 {
+pub fn spring_step(
+    current: f32,
+    target: f32,
+    velocity: &mut f32,
+    stiffness: f32,
+    damping: f32,
+    dt: f32,
+) -> f32 {
     let force = (target - current) * stiffness;
     let accel = force - (*velocity * damping);
     *velocity += accel * dt;
@@ -74,7 +81,13 @@ impl CompositorState {
         }
     }
 
-    pub fn register_surface(&mut self, app_id: impl Into<String>, title: impl Into<String>, width: u32, height: u32) -> u64 {
+    pub fn register_surface(
+        &mut self,
+        app_id: impl Into<String>,
+        title: impl Into<String>,
+        width: u32,
+        height: u32,
+    ) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
         self.surfaces.push(ManagedSurface {

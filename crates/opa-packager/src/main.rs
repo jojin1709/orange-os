@@ -4,7 +4,11 @@ use clap::{Parser, Subcommand};
 use opa_packager::{inspect_opa, install_opa, pack_opa};
 
 #[derive(Debug, Parser)]
-#[command(name = "opa", version, about = "Orange Package Archive (.opa) packager & installer")]
+#[command(
+    name = "opa",
+    version,
+    about = "Orange Package Archive (.opa) packager & installer"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,

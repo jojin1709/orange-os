@@ -5,3 +5,4 @@ dist/
 *.opa
 .DS_Store
 Thumbs.db
+qa/

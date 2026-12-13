@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use opa_packager::{OpaManifest, OpaRuntime, install_manifest_to, list_installed_apps_in};
+use opa_packager::{install_manifest_to, list_installed_apps_in, OpaManifest, OpaRuntime};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreApp {
@@ -75,7 +75,11 @@ impl OrangeStore {
         Self { apps: catalog }
     }
 
-    pub fn install_or_launch(&mut self, package_id: &str, registry_root: &Path) -> Result<&'static str, String> {
+    pub fn install_or_launch(
+        &mut self,
+        package_id: &str,
+        registry_root: &Path,
+    ) -> Result<&'static str, String> {
         let app = self
             .apps
             .iter_mut()
@@ -91,6 +95,21 @@ impl OrangeStore {
         }
     }
 
+    pub fn uninstall(&mut self, package_id: &str, registry_root: &Path) -> Result<(), String> {
+        let app = self
+            .apps
+            .iter_mut()
+            .find(|a| a.manifest.package_id == package_id)
+            .ok_or_else(|| format!("unknown package '{package_id}'"))?;
+        let pkg_dir = registry_root.join(package_id);
+        if pkg_dir.exists() {
+            std::fs::remove_dir_all(&pkg_dir)
+                .map_err(|e| format!("failed to remove {}: {e}", pkg_dir.display()))?;
+        }
+        app.installed = false;
+        Ok(())
+    }
+
     pub fn installed_registry_apps(&self, registry_root: &Path) -> Vec<OpaManifest> {
         list_installed_apps_in(registry_root)
     }
@@ -103,10 +122,8 @@ mod tests {
     use std::path::PathBuf;
 
     fn temp_registry(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "orangeos_store_test_{name}_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("orangeos_store_test_{name}_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -120,7 +137,10 @@ mod tests {
 
         let res = store.install_or_launch("com.orangeos.notes", &reg).unwrap();
         assert_eq!(res, "Installed");
-        assert!(reg.join("com.orangeos.notes").join("manifest.toml").exists());
+        assert!(reg
+            .join("com.orangeos.notes")
+            .join("manifest.toml")
+            .exists());
 
         // Simulate app restart
         let reloaded = OrangeStore::load_from_registry(&reg);

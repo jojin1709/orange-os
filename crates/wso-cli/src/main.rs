@@ -122,7 +122,9 @@ fn cmd_setup(rootfs: Option<&str>, install_dir: &str) -> i32 {
     println!("[wso] Checking Windows Subsystem for Linux (WSL2)...");
     if !is_wsl_available() {
         eprintln!("[wso] WSL2 is not installed or enabled on this Windows machine.");
-        eprintln!("      Run `wsl --install` in an elevated PowerShell, reboot, and re-run `wso setup`.");
+        eprintln!(
+            "      Run `wsl --install` in an elevated PowerShell, reboot, and re-run `wso setup`."
+        );
         return 1;
     }
 
@@ -147,7 +149,14 @@ fn cmd_setup(rootfs: Option<&str>, install_dir: &str) -> i32 {
         );
         let tar_str = tar_path.to_string_lossy().to_string();
         let status = Command::new("wsl.exe")
-            .args(["--import", DISTRO_NAME, install_dir, &tar_str, "--version", "2"])
+            .args([
+                "--import",
+                DISTRO_NAME,
+                install_dir,
+                &tar_str,
+                "--version",
+                "2",
+            ])
             .status();
         match status {
             Ok(s) if s.success() => {
@@ -186,7 +195,10 @@ fn cmd_shell() -> i32 {
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("orange-shell.exe")));
     if let Some(exe) = sibling.filter(|p| p.exists()) {
-        println!("[wso] WSL2 distro not found; launching native GPU preview: {}", exe.display());
+        println!(
+            "[wso] WSL2 distro not found; launching native GPU preview: {}",
+            exe.display()
+        );
         match Command::new(exe).spawn() {
             Ok(_) => return 0,
             Err(err) => {
@@ -242,7 +254,12 @@ fn find_qemu_binary() -> Option<(PathBuf, Option<PathBuf>)> {
         PathBuf::from(r"C:\Program Files\qemu\qemu-system-x86_64.exe"),
     ];
     if let Ok(profile) = std::env::var("USERPROFILE") {
-        candidates.insert(0, PathBuf::from(profile).join("qemu").join("qemu-system-x86_64.exe"));
+        candidates.insert(
+            0,
+            PathBuf::from(profile)
+                .join("qemu")
+                .join("qemu-system-x86_64.exe"),
+        );
     }
     for exe in candidates {
         if exe.exists() {
@@ -250,19 +267,21 @@ fn find_qemu_binary() -> Option<(PathBuf, Option<PathBuf>)> {
             return Some((exe, share));
         }
     }
-    if Command::new("qemu-system-x86_64").arg("--version").output().is_ok() {
+    if Command::new("qemu-system-x86_64")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
         return Some((PathBuf::from("qemu-system-x86_64"), None));
     }
     None
 }
 
 fn cmd_vm(iso: Option<&PathBuf>, ram: u32) -> i32 {
-    let iso_path = iso
-        .cloned()
-        .or_else(|| {
-            let p = PathBuf::from("dist").join("orangeos-x86_64.iso");
-            p.exists().then_some(p)
-        });
+    let iso_path = iso.cloned().or_else(|| {
+        let p = PathBuf::from("dist").join("orangeos-x86_64.iso");
+        p.exists().then_some(p)
+    });
 
     let Some(iso_path) = iso_path.filter(|p| p.exists()) else {
         eprintln!("[wso] Could not find dist/orangeos-x86_64.iso. Pass `--iso <path>` or download from GitHub Releases.");
@@ -274,7 +293,10 @@ fn cmd_vm(iso: Option<&PathBuf>, ram: u32) -> i32 {
         return 1;
     };
 
-    println!("[wso] Booting {} in QEMU ({ram} MB RAM, virtio-gpu)...", iso_path.display());
+    println!(
+        "[wso] Booting {} in QEMU ({ram} MB RAM, virtio-gpu)...",
+        iso_path.display()
+    );
     let mut cmd = Command::new(&qemu_exe);
     if let Some(share) = share_dir {
         cmd.arg("-L").arg(share);
@@ -319,23 +341,35 @@ fn cmd_vphone(source: Option<&PathBuf>) -> i32 {
     });
 
     if !src_dir.is_dir() {
-        eprintln!("[wso] qemu-vphone source directory not found at {}", src_dir.display());
+        eprintln!(
+            "[wso] qemu-vphone source directory not found at {}",
+            src_dir.display()
+        );
         return 1;
     }
 
-    let version = std::fs::read_to_string(src_dir.join("VERSION"))
-        .unwrap_or_else(|_| "unknown".to_string());
-    println!("[wso] Found qemu-vphone source: {} (VERSION: {})", src_dir.display(), version.trim());
+    let version =
+        std::fs::read_to_string(src_dir.join("VERSION")).unwrap_or_else(|_| "unknown".to_string());
+    println!(
+        "[wso] Found qemu-vphone source: {} (VERSION: {})",
+        src_dir.display(),
+        version.trim()
+    );
     println!("[wso] Target machine: -M vresearch101 (Apple GXF + apple-gfx-mmio / reims-vgpu)");
     println!("[wso] Note: qemu-vphone requires building with Meson/Ninja on a Linux x86_64 host");
-    println!("      and a user-supplied iOS firmware (.ipsw). Use `wso vm` to boot OrangeOS directly.");
+    println!(
+        "      and a user-supplied iOS firmware (.ipsw). Use `wso vm` to boot OrangeOS directly."
+    );
     0
 }
 
 fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
-        Commands::Setup { rootfs, install_dir } => cmd_setup(rootfs.as_deref(), &install_dir),
+        Commands::Setup {
+            rootfs,
+            install_dir,
+        } => cmd_setup(rootfs.as_deref(), &install_dir),
         Commands::Shell => cmd_shell(),
         Commands::Run { app } => cmd_run(&app),
         Commands::Install { path } => cmd_install(&path),

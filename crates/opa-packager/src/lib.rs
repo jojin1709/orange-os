@@ -89,8 +89,8 @@ pub fn pack_opa(source_dir: &Path, output_opa: &Path) -> Result<OpaManifest, Str
         fs::create_dir_all(parent).map_err(|e| format!("create output dir: {e}"))?;
     }
 
-    let file = File::create(output_opa)
-        .map_err(|e| format!("create {}: {e}", output_opa.display()))?;
+    let file =
+        File::create(output_opa).map_err(|e| format!("create {}: {e}", output_opa.display()))?;
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
@@ -155,7 +155,10 @@ pub fn install_opa(opa_path: &Path) -> Result<(OpaManifest, PathBuf), String> {
 }
 
 /// Installs an `.opa` archive into `registry_root/<package_id>/`.
-pub fn install_opa_to(opa_path: &Path, registry_root: &Path) -> Result<(OpaManifest, PathBuf), String> {
+pub fn install_opa_to(
+    opa_path: &Path,
+    registry_root: &Path,
+) -> Result<(OpaManifest, PathBuf), String> {
     let manifest = inspect_opa(opa_path)?;
     let target_dir = registry_root.join(&manifest.package_id);
     if target_dir.exists() {
@@ -174,22 +177,26 @@ pub fn install_opa_to(opa_path: &Path, registry_root: &Path) -> Result<(OpaManif
         let Some(rel_path) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
             return Err("unsafe path in .opa archive".to_string());
         };
-        if rel_path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::RootDir | Component::Prefix(_)))
-        {
+        if rel_path.components().any(|c| {
+            matches!(
+                c,
+                Component::ParentDir | Component::RootDir | Component::Prefix(_)
+            )
+        }) {
             return Err("unsafe path traversal in .opa archive".to_string());
         }
 
         let out_path = target_dir.join(&rel_path);
         if entry.is_dir() {
-            fs::create_dir_all(&out_path).map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
+            fs::create_dir_all(&out_path)
+                .map_err(|e| format!("mkdir {}: {e}", out_path.display()))?;
         } else {
             if let Some(parent) = out_path.parent() {
-                fs::create_dir_all(parent).map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
+                fs::create_dir_all(parent)
+                    .map_err(|e| format!("mkdir {}: {e}", parent.display()))?;
             }
-            let mut out_file =
-                File::create(&out_path).map_err(|e| format!("create {}: {e}", out_path.display()))?;
+            let mut out_file = File::create(&out_path)
+                .map_err(|e| format!("create {}: {e}", out_path.display()))?;
             std::io::copy(&mut entry, &mut out_file)
                 .map_err(|e| format!("extract {}: {e}", out_path.display()))?;
         }
@@ -200,7 +207,10 @@ pub fn install_opa_to(opa_path: &Path, registry_root: &Path) -> Result<(OpaManif
 
 /// Registers a manifest directly into `registry_root/<package_id>/manifest.toml`
 /// (used by the built-in Orange Store when installing store packages).
-pub fn install_manifest_to(manifest: &OpaManifest, registry_root: &Path) -> Result<PathBuf, String> {
+pub fn install_manifest_to(
+    manifest: &OpaManifest,
+    registry_root: &Path,
+) -> Result<PathBuf, String> {
     validate_package_id(&manifest.package_id)?;
     let target_dir = registry_root.join(&manifest.package_id);
     fs::create_dir_all(&target_dir)

@@ -6,8 +6,53 @@ use std::process::Command;
 pub struct FileEntryInfo {
     pub name: String,
     pub is_dir: bool,
+    pub size_bytes: u64,
     pub size_label: String,
     pub full_path: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct FolderBookmark {
+    pub label: String,
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NoteRecord {
+    pub category: String,
+    pub pinned: bool,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShellSettings {
+    pub user_name: String,
+    pub wallpaper_id: i32,
+    pub accent_id: i32,
+    pub slate_theme: bool,
+    pub text_scale: f32,
+    pub reduced_motion: bool,
+    pub wifi_enabled: bool,
+    pub bluetooth_enabled: bool,
+    pub brightness: f32,
+    pub volume: f32,
+}
+
+impl Default for ShellSettings {
+    fn default() -> Self {
+        Self {
+            user_name: "Jojin".to_string(),
+            wallpaper_id: 0,
+            accent_id: 0,
+            slate_theme: false,
+            text_scale: 1.0,
+            reduced_motion: false,
+            wifi_enabled: true,
+            bluetooth_enabled: true,
+            brightness: 1.0,
+            volume: 0.75,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -17,6 +62,7 @@ pub struct SystemSnapshot {
     pub hostname: String,
     pub cpu_cores: usize,
     pub memory_summary: String,
+    pub storage_summary: String,
     pub backend_label: String,
 }
 
@@ -31,6 +77,24 @@ pub fn user_home_dir() -> PathBuf {
         return PathBuf::from(p);
     }
     std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+}
+
+pub fn known_folders() -> Vec<FolderBookmark> {
+    let home = user_home_dir();
+    let mut folders = vec![FolderBookmark {
+        label: "Home".to_string(),
+        path: home.to_string_lossy().to_string(),
+    }];
+    for sub in ["Desktop", "Documents", "Downloads", "Pictures"] {
+        let p = home.join(sub);
+        if p.is_dir() {
+            folders.push(FolderBookmark {
+                label: sub.to_string(),
+                path: p.to_string_lossy().to_string(),
+            });
+        }
+    }
+    folders
 }
 
 pub fn orangeos_data_dir() -> PathBuf {
@@ -63,10 +127,11 @@ pub fn read_system_snapshot() -> SystemSnapshot {
         .unwrap_or(1);
 
     let memory_summary = read_memory_summary();
+    let storage_summary = read_storage_summary();
     let backend_label = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
         "Wayland (WSLg)".to_string()
-    } else if std::env::var_os("SLINT_BACKEND").is_some() {
-        std::env::var("SLINT_BACKEND").unwrap_or_else(|_| "LinuxKMS".to_string())
+    } else if let Ok(b) = std::env::var("SLINT_BACKEND") {
+        b
     } else {
         #[cfg(windows)]
         {
@@ -84,11 +149,51 @@ pub fn read_system_snapshot() -> SystemSnapshot {
         hostname,
         cpu_cores,
         memory_summary,
+        storage_summary,
         backend_label,
     }
 }
 
 fn read_memory_summary() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_ext_virtual: u64,
+        }
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut mem = MemoryStatusEx {
+            dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_ext_virtual: 0,
+        };
+        let ok = unsafe { GlobalMemoryStatusEx(&mut mem) };
+        if ok != 0 && mem.ull_total_phys > 0 {
+            let used = mem.ull_total_phys.saturating_sub(mem.ull_avail_phys);
+            return format!(
+                "{} / {} ({}%)",
+                format_size(used),
+                format_size(mem.ull_total_phys),
+                mem.dw_memory_load
+            );
+        }
+    }
     #[cfg(target_os = "linux")]
     {
         if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
@@ -112,11 +217,170 @@ fn read_memory_summary() -> String {
             if total_kb > 0 {
                 let used_mb = total_kb.saturating_sub(avail_kb) / 1024;
                 let total_mb = total_kb / 1024;
-                return format!("{used_mb} MB / {total_mb} MB");
+                let pct = ((total_kb.saturating_sub(avail_kb)) * 100) / total_kb;
+                return format!("{used_mb} MB / {total_mb} MB ({pct}%)");
             }
         }
     }
-    "Host-managed (see Task Manager)".to_string()
+    "Unavailable".to_string()
+}
+
+pub fn read_memory_ratio() -> f32 {
+    #[cfg(target_os = "windows")]
+    {
+        #[repr(C)]
+        struct MemoryStatusEx {
+            dw_length: u32,
+            dw_memory_load: u32,
+            ull_total_phys: u64,
+            ull_avail_phys: u64,
+            ull_total_page_file: u64,
+            ull_avail_page_file: u64,
+            ull_total_virtual: u64,
+            ull_avail_virtual: u64,
+            ull_avail_ext_virtual: u64,
+        }
+        extern "system" {
+            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
+        }
+        let mut mem = MemoryStatusEx {
+            dw_length: std::mem::size_of::<MemoryStatusEx>() as u32,
+            dw_memory_load: 0,
+            ull_total_phys: 0,
+            ull_avail_phys: 0,
+            ull_total_page_file: 0,
+            ull_avail_page_file: 0,
+            ull_total_virtual: 0,
+            ull_avail_virtual: 0,
+            ull_avail_ext_virtual: 0,
+        };
+        if unsafe { GlobalMemoryStatusEx(&mut mem) } != 0 && mem.ull_total_phys > 0 {
+            return (mem.dw_memory_load as f32 / 100.0).clamp(0.0, 1.0);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(meminfo) = fs::read_to_string("/proc/meminfo") {
+            let mut total_kb = 0u64;
+            let mut avail_kb = 0u64;
+            for line in meminfo.lines() {
+                if let Some(rest) = line.strip_prefix("MemTotal:") {
+                    total_kb = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0);
+                } else if let Some(rest) = line.strip_prefix("MemAvailable:") {
+                    avail_kb = rest
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(0);
+                }
+            }
+            if total_kb > 0 {
+                return ((total_kb.saturating_sub(avail_kb)) as f32 / total_kb as f32)
+                    .clamp(0.0, 1.0);
+            }
+        }
+    }
+    0.0
+}
+
+pub fn read_file_preview(path: &Path) -> String {
+    if path.is_dir() {
+        return format!("Folder: {}", path.display());
+    }
+    let meta = match fs::metadata(path) {
+        Ok(m) => m,
+        Err(e) => return format!("Cannot inspect file: {e}"),
+    };
+    let size = format_size(meta.len());
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let is_text = matches!(
+        ext.as_str(),
+        "txt"
+            | "md"
+            | "rs"
+            | "slint"
+            | "toml"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "sh"
+            | "ps1"
+            | "log"
+            | "conf"
+            | "html"
+            | "css"
+            | "js"
+    );
+    if !is_text {
+        return format!(
+            "File: {}\nSize: {size}\nBinary / non-text preview",
+            path.display()
+        );
+    }
+    match fs::read_to_string(path) {
+        Ok(content) => {
+            let snippet: String = content.chars().take(1200).collect();
+            format!("Size: {size}\n---\n{snippet}")
+        }
+        Err(_) => format!("Size: {size}\n(Unable to decode UTF-8 preview)"),
+    }
+}
+
+pub fn read_storage_summary() -> String {
+    #[cfg(windows)]
+    {
+        if let Ok(out) = Command::new("fsutil")
+            .args(["volume", "diskfree", "C:"])
+            .output()
+        {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let mut free_bytes: Option<u64> = None;
+            let mut total_bytes: Option<u64> = None;
+            for line in text.lines() {
+                if let Some((_, val)) = line.split_once(':') {
+                    let digits: String = val
+                        .split('(')
+                        .next()
+                        .unwrap_or("")
+                        .chars()
+                        .filter(|c| c.is_ascii_digit())
+                        .collect();
+                    if let Ok(n) = digits.parse::<u64>() {
+                        if free_bytes.is_none() {
+                            free_bytes = Some(n);
+                        } else if total_bytes.is_none() {
+                            total_bytes = Some(n);
+                            break;
+                        }
+                    }
+                }
+            }
+            if let (Some(free), Some(total)) = (free_bytes, total_bytes) {
+                return format!("{} free of {}", format_size(free), format_size(total));
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(out) = Command::new("df").args(["-h", "/"]).output() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            if let Some(line) = text.lines().nth(1) {
+                let cols: Vec<&str> = line.split_whitespace().collect();
+                if cols.len() >= 4 {
+                    return format!("{} free of {} ({})", cols[3], cols[1], cols[4]);
+                }
+            }
+        }
+    }
+    "Unavailable".to_string()
 }
 
 pub fn format_size(bytes: u64) -> String {
@@ -127,12 +391,17 @@ pub fn format_size(bytes: u64) -> String {
     } else if bytes < 1024 * 1024 * 1024 {
         format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
     } else {
-        format!("{:.2} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
+        format!("{:.1} GB", bytes as f64 / (1024.0 * 1024.0 * 1024.0))
     }
 }
 
-pub fn list_directory(dir: &Path) -> Result<Vec<FileEntryInfo>, String> {
+pub fn list_directory_filtered(
+    dir: &Path,
+    query: &str,
+    sort_by_size: bool,
+) -> Result<Vec<FileEntryInfo>, String> {
     let entries = fs::read_dir(dir).map_err(|e| format!("Cannot read {}: {e}", dir.display()))?;
+    let q = query.trim().to_lowercase();
     let mut dirs = Vec::new();
     let mut files = Vec::new();
 
@@ -142,18 +411,25 @@ pub fn list_directory(dir: &Path) -> Result<Vec<FileEntryInfo>, String> {
         if name.starts_with('.') {
             continue;
         }
+        if !q.is_empty() && !name.to_lowercase().contains(&q) {
+            continue;
+        }
         let meta = entry.metadata();
         let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let size_bytes = if is_dir {
+            0
+        } else {
+            meta.as_ref().map(|m| m.len()).unwrap_or(0)
+        };
         let size_label = if is_dir {
             "Folder".to_string()
         } else {
-            meta.as_ref()
-                .map(|m| format_size(m.len()))
-                .unwrap_or_else(|_| "—".to_string())
+            format_size(size_bytes)
         };
         let info = FileEntryInfo {
             name,
             is_dir,
+            size_bytes,
             size_label,
             full_path: path.to_string_lossy().to_string(),
         };
@@ -165,7 +441,11 @@ pub fn list_directory(dir: &Path) -> Result<Vec<FileEntryInfo>, String> {
     }
 
     dirs.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    if sort_by_size {
+        files.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    } else {
+        files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    }
     dirs.extend(files);
     Ok(dirs)
 }
@@ -194,17 +474,26 @@ pub fn run_terminal_command(cwd: &mut PathBuf, input: &str) -> (String, bool) {
             }
             return (format!("cwd -> {}", cwd.display()), false);
         }
-        return (format!("cd: directory not found: {}", next.display()), false);
+        return (
+            format!("cd: directory not found: {}", next.display()),
+            false,
+        );
     }
 
     let output = {
         #[cfg(windows)]
         {
-            Command::new("cmd").args(["/C", trimmed]).current_dir(&*cwd).output()
+            Command::new("cmd")
+                .args(["/C", trimmed])
+                .current_dir(&*cwd)
+                .output()
         }
         #[cfg(not(windows))]
         {
-            Command::new("sh").args(["-c", trimmed]).current_dir(&*cwd).output()
+            Command::new("sh")
+                .args(["-c", trimmed])
+                .current_dir(&*cwd)
+                .output()
         }
     };
 
@@ -227,30 +516,111 @@ pub fn run_terminal_command(cwd: &mut PathBuf, input: &str) -> (String, bool) {
     }
 }
 
-pub fn load_notes(data_dir: &Path) -> Vec<String> {
+pub fn load_notes(data_dir: &Path) -> Vec<NoteRecord> {
     let path = data_dir.join("notes.txt");
     if let Ok(raw) = fs::read_to_string(&path) {
-        let loaded: Vec<String> = raw
+        let loaded: Vec<NoteRecord> = raw
             .lines()
             .map(str::trim)
             .filter(|l| !l.is_empty())
-            .map(ToString::to_string)
+            .map(|line| {
+                let parts: Vec<&str> = line.splitn(3, '|').collect();
+                if parts.len() == 3 && (parts[1] == "0" || parts[1] == "1") {
+                    NoteRecord {
+                        category: parts[0].to_string(),
+                        pinned: parts[1] == "1",
+                        text: parts[2].to_string(),
+                    }
+                } else {
+                    NoteRecord {
+                        category: "General".to_string(),
+                        pinned: false,
+                        text: line.to_string(),
+                    }
+                }
+            })
             .collect();
         if !loaded.is_empty() {
             return loaded;
         }
     }
     vec![
-        "OrangeOS 1.0 native Slint workspace initialized".to_string(),
-        "Install .opa bundles via Orange Store or wso install".to_string(),
-        "Press Esc anytime to return to the Desktop Launcher".to_string(),
+        NoteRecord {
+            category: "System".to_string(),
+            pinned: true,
+            text: "OrangeOS 1.1 adaptive desktop & mobile shell ready".to_string(),
+        },
+        NoteRecord {
+            category: "Work".to_string(),
+            pinned: false,
+            text: "Install .opa bundles via Orange Store or wso install".to_string(),
+        },
+        NoteRecord {
+            category: "Ideas".to_string(),
+            pinned: false,
+            text: "Resize the window to switch between Mobile, Tablet, and Desktop modes"
+                .to_string(),
+        },
     ]
 }
 
-pub fn save_notes(data_dir: &Path, notes: &[String]) {
+pub fn save_notes(data_dir: &Path, notes: &[NoteRecord]) {
     let _ = fs::create_dir_all(data_dir);
     let path = data_dir.join("notes.txt");
-    let _ = fs::write(path, notes.join("\n"));
+    let lines: Vec<String> = notes
+        .iter()
+        .map(|n| {
+            let cat = n.category.replace('|', "/");
+            let txt = n.text.replace(['\r', '\n'], " ");
+            let pin = if n.pinned { "1" } else { "0" };
+            format!("{cat}|{pin}|{txt}")
+        })
+        .collect();
+    let _ = fs::write(path, lines.join("\n"));
+}
+
+pub fn load_settings(data_dir: &Path) -> ShellSettings {
+    let mut s = ShellSettings::default();
+    let path = data_dir.join("settings.conf");
+    if let Ok(raw) = fs::read_to_string(path) {
+        for line in raw.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                match k.trim() {
+                    "user_name" if !v.trim().is_empty() => s.user_name = v.trim().to_string(),
+                    "wallpaper_id" => s.wallpaper_id = v.trim().parse().unwrap_or(0),
+                    "accent_id" => s.accent_id = v.trim().parse().unwrap_or(0),
+                    "slate_theme" => s.slate_theme = v.trim() == "true",
+                    "text_scale" => s.text_scale = v.trim().parse().unwrap_or(1.0),
+                    "reduced_motion" => s.reduced_motion = v.trim() == "true",
+                    "wifi_enabled" => s.wifi_enabled = v.trim() != "false",
+                    "bluetooth_enabled" => s.bluetooth_enabled = v.trim() != "false",
+                    "brightness" => s.brightness = v.trim().parse().unwrap_or(1.0),
+                    "volume" => s.volume = v.trim().parse().unwrap_or(0.75),
+                    _ => {}
+                }
+            }
+        }
+    }
+    s
+}
+
+pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
+    let _ = fs::create_dir_all(data_dir);
+    let path = data_dir.join("settings.conf");
+    let content = format!(
+        "user_name={}\nwallpaper_id={}\naccent_id={}\nslate_theme={}\ntext_scale={:.2}\nreduced_motion={}\nwifi_enabled={}\nbluetooth_enabled={}\nbrightness={:.2}\nvolume={:.2}\n",
+        s.user_name.replace(['\r', '\n'], ""),
+        s.wallpaper_id,
+        s.accent_id,
+        s.slate_theme,
+        s.text_scale,
+        s.reduced_motion,
+        s.wifi_enabled,
+        s.bluetooth_enabled,
+        s.brightness,
+        s.volume
+    );
+    let _ = fs::write(path, content);
 }
 
 #[cfg(test)]
@@ -259,9 +629,20 @@ mod tests {
 
     #[test]
     fn notes_persist_and_reload() {
-        let tmp = std::env::temp_dir().join("orangeos_notes_test");
+        let tmp = std::env::temp_dir().join("orangeos_notes_test_11");
         let _ = fs::remove_dir_all(&tmp);
-        let sample = vec!["First note".to_string(), "Second note".to_string()];
+        let sample = vec![
+            NoteRecord {
+                category: "Work".to_string(),
+                pinned: true,
+                text: "First note".to_string(),
+            },
+            NoteRecord {
+                category: "General".to_string(),
+                pinned: false,
+                text: "Second note".to_string(),
+            },
+        ];
         save_notes(&tmp, &sample);
         let reloaded = load_notes(&tmp);
         assert_eq!(reloaded, sample);
@@ -269,8 +650,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_persist_and_reload() {
+        let tmp = std::env::temp_dir().join("orangeos_settings_test_11");
+        let _ = fs::remove_dir_all(&tmp);
+        let s = ShellSettings {
+            user_name: "Alex".to_string(),
+            wallpaper_id: 2,
+            accent_id: 1,
+            slate_theme: true,
+            text_scale: 1.15,
+            reduced_motion: true,
+            wifi_enabled: false,
+            bluetooth_enabled: true,
+            brightness: 0.85,
+            volume: 0.5,
+        };
+        save_settings(&tmp, &s);
+        let reloaded = load_settings(&tmp);
+        assert_eq!(reloaded.user_name, "Alex");
+        assert_eq!(reloaded.wallpaper_id, 2);
+        assert!(reloaded.reduced_motion);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
     fn list_directory_reads_workspace() {
-        let entries = list_directory(Path::new(".")).expect("list current dir");
+        let entries = list_directory_filtered(Path::new("."), "", false).expect("list current dir");
         assert!(!entries.is_empty());
     }
 }

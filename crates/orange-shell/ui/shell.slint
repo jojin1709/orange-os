@@ -1,7 +1,7 @@
 import { LineEdit, ScrollView } from "std-widgets.slint";
 import { OrangeTheme } from "theme.slint";
 import { VectorIcon } from "icons.slint";
-import { OrangeButton, OrangeSwitch, OrangeSectionCard, DesktopWindow } from "components.slint";
+import { OrangeButton, OrangeIconButton, OrangeSwitch, OrangeSlider, OrangeListRow, OrangeSectionCard, DesktopWindow } from "components.slint";
 
 export struct StoreItemData {
     id: string,
@@ -9,6 +9,8 @@ export struct StoreItemData {
     subtitle: string,
     kind: string,
     version: string,
+    entrypoint: string,
+    permissions: string,
     installed: bool,
 }
 
@@ -26,45 +28,63 @@ export struct FileItemData {
     full-path: string,
 }
 
+export struct FolderBookmarkData {
+    label: string,
+    path: string,
+}
+
+export struct NoteItemData {
+    category: string,
+    pinned: bool,
+    text: string,
+}
+
+export struct NotificationItemData {
+    category: string,
+    message: string,
+    unread: bool,
+}
+
 export struct WindowItemData {
     id: string,
     title: string,
     icon-kind: string,
+    workspace: int,
     minimized: bool,
     maximized: bool,
     focused: bool,
-    default-x: length,
-    default-y: length,
+    win-x: length,
+    win-y: length,
     default-w: length,
     default-h: length,
 }
 
-component DesktopAppIcon inherits Rectangle {
+component AppIconTile inherits Rectangle {
     in property <string> label;
     in property <string> icon-kind: "store";
     in property <string> letter-fallback: "";
     in property <bool> accent-icon: false;
+    in property <bool> compact: false;
     callback tapped();
 
     accessible-role: button;
     accessible-label: "Open " + root.label;
     accessible-action-default => { root.tapped(); }
 
-    width: 88px;
-    height: 86px;
+    width: compact ? 74px : 88px;
+    height: compact ? 78px : 86px;
     border-radius: OrangeTheme.radius-card;
     background: ta.has-hover ? #ffffff0d : transparent;
     border-width: 1px;
     border-color: fs.has-focus ? OrangeTheme.focus-ring : (ta.has-hover ? OrangeTheme.border-subtle : transparent);
-    animate background { duration: 100ms; }
 
     VerticalLayout {
         alignment: center;
-        spacing: 7px;
+        spacing: 6px;
 
         Rectangle {
-            width: 48px;
-            height: 48px;
+            width: compact ? 44px : 48px;
+            height: compact ? 44px : 48px;
             x: (parent.width - self.width) / 2;
             border-radius: OrangeTheme.radius-squircle;
             background: accent-icon ? OrangeTheme.accent-soft : OrangeTheme.bg-surface;
@@ -72,9 +92,10 @@ component DesktopAppIcon inherits Rectangle {
             border-color: accent-icon ? OrangeTheme.accent-border : OrangeTheme.border-strong;
 
             if letter-fallback == "": VectorIcon {
-                x: 13px; y: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
                 kind: root.icon-kind;
-                icon-size: 22px;
+                icon-size: compact ? 20px : 22px;
                 icon-color: accent-icon ? OrangeTheme.accent : OrangeTheme.text-primary;
             }
 
@@ -102,10 +123,7 @@ component DesktopAppIcon inherits Rectangle {
         width: 100%; height: 100%;
         ta := TouchArea {
             mouse-cursor: pointer;
-            clicked => {
-                fs.focus();
-                root.tapped();
-            }
+            clicked => { fs.focus(); root.tapped(); }
         }
         KeyBinding { keys: @keys(Return); activated => { root.tapped(); } }
         KeyBinding { keys: @keys(Space); activated => { root.tapped(); } }
@@ -113,82 +131,141 @@ component DesktopAppIcon inherits Rectangle {
 }
 
 export component OrangeShellWindow inherits Window {
-    title: "OrangeOS 1.0";
+    title: "OrangeOS 1.1";
     preferred-width: 1200px;
     preferred-height: 760px;
-    min-width: 520px;
+    min-width: 380px;
     min-height: 600px;
     forward-focus: key-focus;
     background: OrangeTheme.bg-desktop;
+
+    // Adaptive Layout Mode: "compact" (Mobile) | "medium" (Tablet) | "desktop" (Maximized)
+    public pure function is-compact() -> bool {
+        return root.width < 640px || (root.height > root.width && root.width < 820px);
+    }
+    public pure function is-medium() -> bool {
+        return !is-compact() && root.width < 1024px;
+    }
+    public pure function is-desktop() -> bool {
+        return !is-compact() && root.width >= 1024px;
+    }
 
     // Shell & Overlay State
     in-out property <bool> locked: true;
     in-out property <bool> launcher-open: false;
     in-out property <bool> control-center-open: false;
-    in-out property <string> launcher-query: "";
-    in-out property <string> settings-tab: "personalization"; // personalization | network | system | shortcuts
-    in-out property <string> store-filter: "all"; // all | native | android-apk | wasm
+    in-out property <bool> context-menu-open: false;
+    in-out property <length> context-menu-x: 160px;
+    in-out property <length> context-menu-y: 160px;
+    in-out property <int> active-workspace: 1; // 1 | 2
+
+    // Settings & Personalization
+    in-out property <string> settings-tab: "personalization";
+    in-out property <int> wallpaper-id: 0; // 0: Obsidian Horizon | 1: Charcoal Minimal | 2: Slate Studio
+    in-out property <int> accent-id: 0;
     in-out property <bool> slate-theme: false;
     in-out property <bool> safe-area-guides: false;
+    in-out property <bool> show-mobile-weather: true;
+    in-out property <bool> show-mobile-system: true;
+    in-out property <float> text-scale: 1.0;
+    in-out property <bool> reduced-motion: false;
     in-out property <bool> wifi-enabled: true;
     in-out property <bool> bluetooth-enabled: true;
     in-out property <float> brightness: 1.0;
+    in-out property <float> volume: 0.75;
     in-out property <string> user-name: "Jojin";
     in-out property <string> clock-text: "9:41";
     in-out property <string> date-text: "Sun, Dec 13";
 
-    // Window Manager Models (ordered bottom-to-top for real z-stacking)
+    // App Filter / Subview State
+    in-out property <string> store-filter: "all";
+    in-out property <string> store-query: "";
+    in-out property <string> store-selected-id: "";
+    in-out property <string> store-detail-text: "Select a package to inspect permissions and entrypoint.";
+    in-out property <bool> files-grid-view: false;
+    in-out property <bool> files-sort-size: false;
+    in-out property <string> files-query: "";
+    in-out property <int> files-active-tab: 0;
+    in-out property <string> files-preview-text: "Select a file to preview its contents or metadata.";
+    in-out property <string> notes-filter: "All";
+    in-out property <string> notes-query: "";
+    in-out property <int> notes-editing-index: -1;
+    in-out property <int> terminal-active-tab: 0;
+
+    // Window Manager Models
     in-out property <[WindowItemData]> open-windows: [];
     in-out property <[WindowItemData]> taskbar-windows: [];
+    in-out property <string> mobile-active-app: "";
 
     // Notifications
-    in-out property <[string]> notifications: [];
+    in-out property <[NotificationItemData]> notifications: [];
+    in-out property <int> unread-notifications: 0;
 
-    // Store & Installed .opa Apps
+    // App Data Models
     in-out property <[StoreItemData]> store-items: [];
     in-out property <[InstalledAppData]> installed-apps: [];
-
-    // Citrus Notes
-    in-out property <[string]> notes: [];
-
-    // Files
+    in-out property <[NoteItemData]> notes: [];
     in-out property <string> files-path: "";
+    in-out property <[FolderBookmarkData]> folder-bookmarks: [];
     in-out property <[FileItemData]> file-entries: [];
+    in-out property <bool> files-can-back: false;
+    in-out property <bool> files-can-forward: false;
 
-    // Monitor
+    // Monitor Telemetry
     in-out property <string> sys-os: "";
     in-out property <string> sys-arch: "";
     in-out property <string> sys-hostname: "";
     in-out property <string> sys-cpu: "";
     in-out property <string> sys-memory: "";
+    in-out property <float> sys-memory-ratio: 0.0;
+    in-out property <string> sys-storage: "";
     in-out property <string> sys-backend: "";
 
     // Terminal
     in-out property <string> terminal-cwd: "";
-    in-out property <string> terminal-output: "OrangeOS Shell Terminal ready. Type a command (e.g. dir, ls, whoami, clear).";
+    in-out property <string> terminal-output: "OrangeOS 1.2 Terminal. Type a command (dir, ls, whoami, uname -a, clear).";
+    in-out property <string> terminal-input-text: "";
 
     // Window Manager Callbacks
     callback win-open(string);
     callback win-focus(string);
     callback win-minimize(string);
     callback win-maximize(string);
+    callback win-snap-left(string, length, length);
+    callback win-snap-right(string, length, length);
     callback win-close(string);
     callback win-taskbar-click(string);
+    callback win-move(string, length, length);
+    callback win-resize(string, length, length);
+    callback switch-workspace(int);
 
-    // App Callbacks
+    // App & Settings Callbacks
+    callback settings-changed();
     callback store-action(string);
-    callback add-note(string);
+    callback store-uninstall(string);
+    callback store-search(string);
+    callback add-note(string, string);
+    callback update-note(int, string);
+    callback toggle-pin-note(int);
     callback delete-note(int);
+    callback notes-search(string);
     callback files-open(string);
+    callback files-select(string);
+    callback files-tab-switch(int);
+    callback files-back();
+    callback files-forward();
     callback files-up();
     callback files-home();
+    callback files-filter-changed(string, bool);
     callback refresh-monitor();
     callback terminal-run(string);
+    callback terminal-tab-switch(int);
+    callback terminal-history-prev();
+    callback terminal-history-next();
     callback terminal-clear();
+    callback dismiss-notification(int);
     callback clear-notifications();
     callback launch-compositor-app(string);
-
-    property <bool> wide-layout: root.width >= 760px;
 
     key-focus := FocusScope {
         width: 100%;
@@ -199,10 +276,14 @@ export component OrangeShellWindow inherits Window {
                 return accept;
             }
             if (!root.locked && event.text == Key.Escape) {
-                if (root.control-center-open) {
+                if (root.context-menu-open) {
+                    root.context-menu-open = false;
+                } else if (root.control-center-open) {
                     root.control-center-open = false;
                 } else if (root.launcher-open) {
                     root.launcher-open = false;
+                } else if (root.is-compact() && root.mobile-active-app != "") {
+                    root.mobile-active-app = "";
                 } else {
                     root.locked = true;
                 }
@@ -212,30 +293,45 @@ export component OrangeShellWindow inherits Window {
         }
     }
 
-    // Desktop Wallpaper Surface
+    // Desktop / Mobile Wallpaper Layer
     Rectangle {
         width: 100%;
         height: 100%;
-        background: root.slate-theme ? #10131b : OrangeTheme.bg-desktop;
+        background: root.wallpaper-id == 2 || root.slate-theme
+            ? #10141e
+            : (root.wallpaper-id == 1 ? #0b0c10 : @linear-gradient(165deg, #17100c 0%, #0b0d13 48%, #08090d 100%));
 
-        // Subtle restrained bottom horizon rule
-        Rectangle {
-            x: 0;
-            y: parent.height - 2px;
-            width: 100%;
-            height: 2px;
+        // Tasteful Horizon Rule (Desktop & Tablet)
+        if !root.is-compact(): Rectangle {
+            x: 0; y: parent.height - 2px;
+            width: 100%; height: 2px;
             background: @linear-gradient(90deg, transparent 0%, #ff7a1a44 50%, transparent 100%);
+        }
+
+        // Right-click desktop context menu trigger (Desktop Mode)
+        if root.is-desktop() && !root.locked: TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                    root.launcher-open = false;
+                    root.control-center-open = false;
+                    root.context-menu-x = clamp(self.mouse-x, 12px, max(12px, root.width - 210px));
+                    root.context-menu-y = clamp(self.mouse-y, 44px, max(44px, root.height - 230px));
+                    root.context-menu-open = true;
+                } else if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                    root.context-menu-open = false;
+                }
+            }
         }
     }
 
     // -----------------------------------------------------------------
-    // Top System Panel (36px)
+    // TOP SYSTEM BAR (Adaptive: Mobile Status Bar vs Desktop Menu Bar)
     // -----------------------------------------------------------------
     Rectangle {
         x: 0; y: 0;
         width: 100%;
-        height: 36px;
-        background: #0b0c10f0;
+        height: root.is-compact() ? 32px : 36px;
+        background: #0b0c10f2;
         border-width: 1px;
         border-color: OrangeTheme.border-subtle;
 
@@ -244,75 +340,78 @@ export component OrangeShellWindow inherits Window {
             padding-right: OrangeTheme.space-md;
             alignment: space-between;
 
-            // Start: Apps Launcher trigger
+            // Start: Brand + Workspace Switcher (Desktop/Medium) or Clock (Compact)
             HorizontalLayout {
-                spacing: OrangeTheme.space-sm;
-                apps-top := Rectangle {
-                    width: 104px;
-                    height: 24px;
+                spacing: 8px;
+
+                if root.is-compact(): Text {
+                    text: clock-text;
+                    color: OrangeTheme.text-primary;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+
+                if !root.is-compact(): Rectangle {
+                    width: 100px; height: 24px;
                     y: (parent.height - self.height) / 2;
                     border-radius: 6px;
-                    background: root.launcher-open ? OrangeTheme.accent-soft : (apps-top-ta.has-hover ? OrangeTheme.bg-hover : transparent);
-                    border-width: 1px;
-                    border-color: root.launcher-open ? OrangeTheme.accent-border : transparent;
-
+                    background: launcher-open ? OrangeTheme.accent-soft : (ap-ta.has-hover ? OrangeTheme.bg-hover : transparent);
                     HorizontalLayout {
                         padding-left: 8px; padding-right: 8px; spacing: 6px; alignment: center;
-                        Rectangle {
-                            width: 8px; height: 8px; y: (parent.height - self.height) / 2;
-                            border-radius: 4px; background: OrangeTheme.accent;
-                        }
-                        Text {
-                            text: "OrangeOS";
-                            color: OrangeTheme.text-primary;
-                            font-size: 12px;
-                            font-weight: 600;
-                            vertical-alignment: center;
-                        }
+                        Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: OrangeTheme.accent; }
+                        Text { text: "OrangeOS"; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 600; vertical-alignment: center; }
                     }
-                    apps-top-ta := TouchArea {
+                    ap-ta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
                             if (!root.locked) {
                                 root.control-center-open = false;
+                                root.context-menu-open = false;
                                 root.launcher-open = !root.launcher-open;
                             }
                         }
                     }
                 }
-            }
 
-            // Center: Date / Time + Notification count
-            Rectangle {
-                width: 184px;
-                height: 24px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 6px;
-                background: dt-ta.has-hover ? OrangeTheme.bg-hover : transparent;
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    alignment: center;
-                    Text {
-                        text: clock-text + "  ·  " + date-text;
-                        color: OrangeTheme.text-primary;
-                        font-size: 12px;
-                        font-weight: 500;
-                        vertical-alignment: center;
-                    }
-                    if notifications.length > 0: Rectangle {
-                        width: 18px; height: 16px;
+                if root.is-desktop(): HorizontalLayout {
+                    spacing: 4px;
+                    for ws in [1, 2]: Rectangle {
+                        width: 30px; height: 22px;
                         y: (parent.height - self.height) / 2;
-                        border-radius: 8px;
-                        background: OrangeTheme.accent;
+                        border-radius: 5px;
+                        background: root.active-workspace == ws ? OrangeTheme.accent-soft : (ws-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface);
+                        border-width: 1px;
+                        border-color: root.active-workspace == ws ? OrangeTheme.accent-border : OrangeTheme.border-subtle;
                         Text {
-                            text: notifications.length;
-                            color: #ffffff;
-                            font-size: 10px;
-                            font-weight: 700;
+                            text: "W" + ws;
+                            color: root.active-workspace == ws ? OrangeTheme.sunset-amber : OrangeTheme.text-secondary;
+                            font-size: 10.5px;
+                            font-weight: 600;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
+                        ws-ta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.switch-workspace(ws); }
+                        }
+                    }
+                }
+            }
+
+            // Center: Date/Time + Unread Notification Count (Desktop/Medium)
+            if !root.is-compact(): Rectangle {
+                width: 196px; height: 24px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 6px;
+                background: dt-ta.has-hover ? OrangeTheme.bg-hover : transparent;
+                HorizontalLayout {
+                    spacing: 8px; alignment: center;
+                    Text { text: clock-text + "  ·  " + date-text; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+                    if unread-notifications > 0: Rectangle {
+                        width: 18px; height: 16px; y: (parent.height - self.height) / 2;
+                        border-radius: 8px; background: OrangeTheme.accent;
+                        Text { text: unread-notifications; color: #ffffff; font-size: 10px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
                 dt-ta := TouchArea {
@@ -320,6 +419,7 @@ export component OrangeShellWindow inherits Window {
                     clicked => {
                         if (!root.locked) {
                             root.launcher-open = false;
+                            root.context-menu-open = false;
                             root.control-center-open = !root.control-center-open;
                         }
                     }
@@ -329,11 +429,11 @@ export component OrangeShellWindow inherits Window {
             // End: Control Center & Lock
             HorizontalLayout {
                 spacing: 6px;
-                cc-top := Rectangle {
+                Rectangle {
                     width: 68px; height: 24px;
                     y: (parent.height - self.height) / 2;
                     border-radius: 6px;
-                    background: control-center-open ? OrangeTheme.accent-soft : (cc-top-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface);
+                    background: control-center-open ? OrangeTheme.accent-soft : (cc-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface);
                     border-width: 1px;
                     border-color: control-center-open ? OrangeTheme.accent-border : OrangeTheme.border-subtle;
                     HorizontalLayout {
@@ -341,32 +441,29 @@ export component OrangeShellWindow inherits Window {
                         VectorIcon { y: (parent.height - self.height) / 2; kind: "wifi"; icon-size: 13px; icon-color: wifi-enabled ? OrangeTheme.text-primary : OrangeTheme.text-muted; }
                         VectorIcon { y: (parent.height - self.height) / 2; kind: "control"; icon-size: 13px; icon-color: control-center-open ? OrangeTheme.accent : OrangeTheme.text-primary; }
                     }
-                    cc-top-ta := TouchArea {
+                    cc-ta := TouchArea {
                         mouse-cursor: pointer;
                         clicked => {
                             if (!root.locked) {
                                 root.launcher-open = false;
+                                root.context-menu-open = false;
                                 root.control-center-open = !root.control-center-open;
                             }
                         }
                     }
                 }
 
-                lk-top := Rectangle {
+                OrangeIconButton {
                     width: 26px; height: 24px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 6px;
-                    background: lk-top-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface;
-                    border-width: 1px;
-                    border-color: OrangeTheme.border-subtle;
-                    VectorIcon { x: 6px; y: 5px; kind: "lock"; icon-size: 13px; icon-color: OrangeTheme.text-secondary; }
-                    lk-top-ta := TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => {
-                            root.control-center-open = false;
-                            root.launcher-open = false;
-                            root.locked = true;
-                        }
+                    icon-kind: "lock";
+                    accessible-name: "Lock Screen";
+                    icon-color: OrangeTheme.text-secondary;
+                    clicked => {
+                        root.control-center-open = false;
+                        root.launcher-open = false;
+                        root.context-menu-open = false;
+                        root.locked = true;
                     }
                 }
             }
@@ -374,496 +471,801 @@ export component OrangeShellWindow inherits Window {
     }
 
     // -----------------------------------------------------------------
-    // Desktop Workspace Area (between Top Panel 36px & Bottom Taskbar 48px)
+    // MAIN WORKSPACE BODY
     // -----------------------------------------------------------------
     workspace := Rectangle {
         x: 0;
-        y: 36px;
+        y: root.is-compact() ? 32px : 36px;
         width: 100%;
-        height: parent.height - 36px - 48px;
+        height: parent.height - self.y - (root.is-compact() ? 42px : 48px);
         clip: true;
 
-        // Desktop Grid & System Overview (always behind open windows)
-        HorizontalLayout {
-            padding: wide-layout ? 28px : 16px;
-            spacing: 24px;
-            alignment: space-between;
+        // =============================================================
+        // A. COMPACT MODE (Mobile Home + Fullscreen Mobile Apps)
+        // =============================================================
+        if root.is-compact() && root.mobile-active-app == "": Flickable {
+            width: 100%; height: 100%;
+            content-height: 620px;
 
-            // Left Desktop Icons Column
             VerticalLayout {
-                spacing: 12px;
-                alignment: start;
+                padding: 16px;
+                spacing: 14px;
 
-                HorizontalLayout {
-                    spacing: 10px;
-                    DesktopAppIcon { label: "Files"; icon-kind: "files"; tapped => { root.files-home(); root.win-open("files"); } }
-                    DesktopAppIcon { label: "Orange Store"; icon-kind: "store"; accent-icon: true; tapped => { root.win-open("store"); } }
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    DesktopAppIcon { label: "Citrus Notes"; icon-kind: "notes"; tapped => { root.win-open("notes"); } }
-                    DesktopAppIcon { label: "Terminal"; icon-kind: "terminal"; tapped => { root.win-open("terminal"); } }
-                }
-                HorizontalLayout {
-                    spacing: 10px;
-                    DesktopAppIcon { label: "Monitor"; icon-kind: "monitor"; tapped => { root.refresh-monitor(); root.win-open("monitor"); } }
-                    DesktopAppIcon { label: "Settings"; icon-kind: "settings"; tapped => { root.win-open("settings"); } }
-                }
-
-                if installed-apps.length > 0: HorizontalLayout {
-                    spacing: 10px;
-                    for app in installed-apps: DesktopAppIcon {
-                        label: app.name;
-                        letter-fallback: app.glyph;
-                        accent-icon: true;
-                        tapped => {
-                            if (app.package-id == "com.orangeos.notes") {
-                                root.win-open("notes");
-                            } else {
-                                root.launch-compositor-app(app.package-id);
+                // Mobile Clock + Calendar Widget Card
+                OrangeSectionCard {
+                    height: 112px;
+                    VerticalLayout {
+                        padding: 16px;
+                        spacing: 4px;
+                        alignment: space-between;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: clock-text; color: OrangeTheme.text-primary; font-size: 38px; font-weight: 600; letter-spacing: -1px; }
+                            VerticalLayout {
+                                alignment: center;
+                                Text { text: date-text; color: OrangeTheme.text-secondary; font-size: 12px; horizontal-alignment: right; }
+                                Text { text: user-name + " · Mobile"; color: OrangeTheme.sunset-amber; font-size: 11px; horizontal-alignment: right; }
                             }
                         }
+                        Text { text: "Wallpaper #" + (wallpaper-id + 1) + " · " + installed-apps.length + " .opa apps"; color: OrangeTheme.text-muted; font-size: 11px; }
                     }
                 }
-            }
 
-            // Right Desktop Info Panel (only on wide screens)
-            if wide-layout: VerticalLayout {
-                width: 300px;
-                spacing: 12px;
-                alignment: start;
-
-                OrangeSectionCard {
-                    height: 126px;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 6px;
-                        alignment: space-between;
-
-                        Text {
-                            text: clock-text;
-                            color: OrangeTheme.text-primary;
-                            font-size: 38px;
-                            font-weight: 600;
-                            letter-spacing: -1px;
+                // Customizable Weather (Shell Preview) & System Info Widgets
+                if root.show-mobile-weather || root.show-mobile-system: HorizontalLayout {
+                    spacing: 10px;
+                    if root.show-mobile-weather: OrangeSectionCard {
+                        horizontal-stretch: 1;
+                        height: 74px;
+                        VerticalLayout {
+                            padding: 12px; spacing: 2px; alignment: center;
+                            Text { text: "Weather (Preview)"; color: OrangeTheme.text-muted; font-size: 10.5px; font-weight: 600; }
+                            Text { text: "24°C · Clear"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; }
                         }
-                        Text {
-                            text: date-text + " · Welcome, " + user-name;
-                            color: OrangeTheme.text-secondary;
-                            font-size: 12px;
+                    }
+                    if root.show-mobile-system: OrangeSectionCard {
+                        horizontal-stretch: 1;
+                        height: 74px;
+                        VerticalLayout {
+                            padding: 12px; spacing: 2px; alignment: center;
+                            Text { text: "Memory"; color: OrangeTheme.text-muted; font-size: 10.5px; font-weight: 600; }
+                            Text { text: round(sys-memory-ratio * 100) + "% · " + sys-cpu; color: OrangeTheme.text-primary; font-size: 13px; font-weight: 600; overflow: elide; }
                         }
                     }
                 }
 
-                OrangeSectionCard {
-                    height: 164px;
-                    VerticalLayout {
-                        padding: 16px;
-                        spacing: 8px;
-                        Text { text: "System Snapshot"; color: OrangeTheme.text-primary; font-size: 13px; font-weight: 600; }
-                        HorizontalLayout { alignment: space-between; Text { text: "Platform"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: sys-os + " · " + sys-arch; color: OrangeTheme.text-primary; font-size: 11.5px; } }
-                        HorizontalLayout { alignment: space-between; Text { text: "CPU"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: sys-cpu; color: OrangeTheme.text-primary; font-size: 11.5px; } }
-                        HorizontalLayout { alignment: space-between; Text { text: "Memory"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: sys-memory; color: OrangeTheme.text-primary; font-size: 11.5px; } }
-                        HorizontalLayout { alignment: space-between; Text { text: ".opa Apps"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: installed-apps.length + " installed"; color: OrangeTheme.success; font-size: 11.5px; font-weight: 600; } }
-                    }
+                // 4-column Responsive Mobile App Grid
+                HorizontalLayout {
+                    alignment: space-around;
+                    AppIconTile { compact: true; label: "Store"; icon-kind: "store"; accent-icon: true; tapped => { root.mobile-active-app = "store"; } }
+                    AppIconTile { compact: true; label: "Files"; icon-kind: "files"; tapped => { root.files-home(); root.mobile-active-app = "files"; } }
+                    AppIconTile { compact: true; label: "Notes"; icon-kind: "notes"; tapped => { root.mobile-active-app = "notes"; } }
+                    AppIconTile { compact: true; label: "Settings"; icon-kind: "settings"; tapped => { root.mobile-active-app = "settings"; } }
+                }
+
+                HorizontalLayout {
+                    alignment: space-around;
+                    AppIconTile { compact: true; label: "Terminal"; icon-kind: "terminal"; tapped => { root.mobile-active-app = "terminal"; } }
+                    AppIconTile { compact: true; label: "Monitor"; icon-kind: "monitor"; tapped => { root.refresh-monitor(); root.mobile-active-app = "monitor"; } }
+                    AppIconTile { compact: true; label: "Control"; icon-kind: "control"; tapped => { root.control-center-open = !root.control-center-open; } }
+                    AppIconTile { compact: true; label: "Lock"; icon-kind: "lock"; tapped => { root.locked = true; } }
                 }
             }
         }
 
-        // -------------------------------------------------------------
-        // REAL MULTI-WINDOW STACK (z-ordered bottom-to-top)
-        // -------------------------------------------------------------
-        for win in open-windows: DesktopWindow {
-            visible: !win.minimized;
-            title: win.title;
-            icon-kind: win.icon-kind;
-            is-active: win.focused;
-            is-maximized: win.maximized;
-            workspace-width: workspace.width;
-            workspace-height: workspace.height;
-            win-x: win.default-x;
-            win-y: win.default-y;
-            win-width: win.default-w;
-            win-height: win.default-h;
+        // Compact Mode Full-Screen App Container
+        if root.is-compact() && root.mobile-active-app != "": Rectangle {
+            width: 100%; height: 100%;
+            background: OrangeTheme.bg-window;
+            VerticalLayout {
+                width: 100%; height: 100%;
 
-            focus-requested => { root.win-focus(win.id); }
-            minimize-requested => { root.win-minimize(win.id); }
-            maximize-toggled => { root.win-maximize(win.id); }
-            close-requested => { root.win-close(win.id); }
+            // Mobile App Header Bar
+            Rectangle {
+                height: 44px;
+                background: OrangeTheme.bg-surface;
+                border-width: 1px;
+                border-color: OrangeTheme.border-subtle;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 12px; spacing: 10px;
+                    OrangeIconButton {
+                        y: (parent.height - self.height) / 2;
+                        icon-kind: "back";
+                        accessible-name: "Back to Home";
+                        clicked => { root.mobile-active-app = ""; }
+                    }
+                    Text {
+                        text: root.mobile-active-app == "store" ? "Orange Store"
+                            : root.mobile-active-app == "settings" ? "Settings"
+                            : root.mobile-active-app == "files" ? "Files"
+                            : root.mobile-active-app == "notes" ? "Citrus Notes"
+                            : root.mobile-active-app == "terminal" ? "Terminal"
+                            : "System Monitor";
+                        color: OrangeTheme.text-primary;
+                        font-size: 15px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
 
-            // WINDOW CONTENT: ORANGE STORE
-            if win.id == "store": VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
+            // Reuse exact same app bodies inside mobile fullscreen
+            if root.mobile-active-app == "store": OrangeSectionCard {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 12px; spacing: 8px;
+                    LineEdit { placeholder-text: "Search .opa apps..."; text: root.store-query; edited(q) => { root.store-query = q; } }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            for item in store-items: OrangeListRow {
+                                title: item.name + " v" + item.version;
+                                subtitle: item.subtitle;
+                                trailing: item.installed ? "Open" : "Get";
+                                clickable: true;
+                                clicked => { root.store-action(item.id); }
+                            }
+                        }
+                    }
+                }
+            }
 
+            if root.mobile-active-app == "files": VerticalLayout {
+                vertical-stretch: 1; padding: 12px; spacing: 8px;
                 HorizontalLayout {
                     spacing: 6px;
-                    for flt in [
-                        { id: "all", label: "All" },
-                        { id: "native", label: "Native" },
-                        { id: "android-apk", label: "Android APK" },
-                        { id: "wasm", label: "Wasm" }
-                    ]: OrangeButton {
-                        compact: true;
-                        label: flt.label;
-                        variant: root.store-filter == flt.id ? "primary" : "secondary";
-                        clicked => { root.store-filter = flt.id; }
-                    }
+                    OrangeButton { width: 52px; compact: true; label: "Up"; clicked => { root.files-up(); } }
+                    OrangeButton { width: 58px; compact: true; label: "Home"; clicked => { root.files-home(); } }
+                    Text { text: files-path; color: OrangeTheme.text-secondary; font-size: 11.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                 }
-
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
-                        spacing: 8px;
-                        for item in store-items: Rectangle {
-                            visible: root.store-filter == "all" || root.store-filter == item.kind;
-                            height: (root.store-filter == "all" || root.store-filter == item.kind) ? 68px : 0px;
-                            border-radius: OrangeTheme.radius-card;
-                            background: OrangeTheme.bg-surface;
-                            border-width: 1px;
-                            border-color: OrangeTheme.border-subtle;
-
-                            if root.store-filter == "all" || root.store-filter == item.kind: HorizontalLayout {
-                                padding: 12px;
-                                spacing: 12px;
-                                alignment: space-between;
-
-                                HorizontalLayout {
-                                    spacing: 12px;
-                                    Rectangle {
-                                        width: 42px; height: 42px;
-                                        y: (parent.height - self.height) / 2;
-                                        border-radius: 10px;
-                                        background: OrangeTheme.accent-soft;
-                                        border-width: 1px;
-                                        border-color: OrangeTheme.accent-border;
-                                        VectorIcon { x: 11px; y: 11px; kind: "store"; icon-size: 20px; icon-color: OrangeTheme.accent; }
-                                    }
-                                    VerticalLayout {
-                                        alignment: center;
-                                        spacing: 2px;
-                                        Text { text: item.name + "  v" + item.version; color: OrangeTheme.text-primary; font-size: 13.5px; font-weight: 600; }
-                                        Text { text: item.subtitle + " · " + item.kind; color: OrangeTheme.text-secondary; font-size: 11.5px; }
-                                    }
-                                }
-
-                                OrangeButton {
-                                    width: 78px;
-                                    y: (parent.height - self.height) / 2;
-                                    compact: true;
-                                    label: item.installed ? "Open" : "Get";
-                                    variant: item.installed ? "secondary" : "primary";
-                                    clicked => { root.store-action(item.id); }
-                                }
-                            }
+                        spacing: 6px;
+                        for entry in file-entries: OrangeListRow {
+                            title: entry.name;
+                            trailing: entry.size-label;
+                            clickable: entry.is-dir;
+                            clicked => { if (entry.is-dir) { root.files-open(entry.full-path); } }
                         }
                     }
                 }
             }
 
-            // WINDOW CONTENT: SETTINGS
-            if win.id == "settings": HorizontalLayout {
-                padding: 14px;
-                spacing: 12px;
-
-                OrangeSectionCard {
-                    width: 176px;
-                    VerticalLayout {
-                        padding: 8px;
-                        spacing: 4px;
-                        alignment: start;
-
-                        for cat in [
-                            { id: "personalization", label: "Personalization" },
-                            { id: "network", label: "Network" },
-                            { id: "system", label: "System & About" },
-                            { id: "shortcuts", label: "Shortcuts" }
-                        ]: Rectangle {
-                            height: 34px;
-                            border-radius: 8px;
-                            background: root.settings-tab == cat.id ? OrangeTheme.accent-soft : (cat-ta.has-hover ? OrangeTheme.bg-hover : transparent);
-                            border-width: root.settings-tab == cat.id ? 1px : 0px;
-                            border-color: OrangeTheme.accent-border;
-                            Text {
-                                x: 10px;
-                                text: cat.label;
-                                color: root.settings-tab == cat.id ? OrangeTheme.sunset-amber : OrangeTheme.text-primary;
-                                font-size: 12.5px;
-                                font-weight: root.settings-tab == cat.id ? 600 : 500;
-                                vertical-alignment: center;
-                            }
-                            cat-ta := TouchArea { mouse-cursor: pointer; clicked => { root.settings-tab = cat.id; } }
-                        }
-                    }
-                }
-
-                OrangeSectionCard {
-                    horizontal-stretch: 1;
-                    VerticalLayout {
-                        padding: 18px;
-                        spacing: 12px;
-                        alignment: start;
-
-                        if settings-tab == "personalization": VerticalLayout {
-                            spacing: 12px;
-                            Text { text: "Personalization"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
-                            HorizontalLayout {
-                                spacing: 10px;
-                                Text { text: "Display Name"; color: OrangeTheme.text-secondary; font-size: 12.5px; vertical-alignment: center; width: 100px; }
-                                LineEdit {
-                                    text: root.user-name;
-                                    placeholder-text: "Your name";
-                                    edited(val) => { root.user-name = val; }
-                                }
-                            }
-                            OrangeSwitch {
-                                title: "Slate Surface Mode";
-                                subtitle: root.slate-theme ? "Cool charcoal slate" : "Deep obsidian";
-                                checked <=> root.slate-theme;
-                            }
-                            OrangeSwitch {
-                                title: "Safe-Area Overlay Guides";
-                                subtitle: "Show top panel safe-area bounds";
-                                checked <=> root.safe-area-guides;
-                            }
-                        }
-
-                        if settings-tab == "network": VerticalLayout {
-                            spacing: 12px;
-                            Text { text: "Network & Connectivity"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
-                            OrangeSwitch {
-                                title: "Wi-Fi";
-                                subtitle: root.wifi-enabled ? "Connected" : "Disabled";
-                                checked <=> root.wifi-enabled;
-                            }
-                            OrangeSwitch {
-                                title: "Bluetooth";
-                                subtitle: root.bluetooth-enabled ? "Discoverable" : "Off";
-                                checked <=> root.bluetooth-enabled;
-                            }
-                        }
-
-                        if settings-tab == "system": VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "About OrangeOS"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
-                            Text { text: "OS: " + sys-os + " (" + sys-arch + ")"; color: OrangeTheme.text-secondary; font-size: 12.5px; }
-                            Text { text: "Hostname: " + sys-hostname; color: OrangeTheme.text-secondary; font-size: 12.5px; }
-                            Text { text: "Display Backend: " + sys-backend; color: OrangeTheme.text-secondary; font-size: 12.5px; }
-                            Text { text: "Developer: Jojin John · MIT License"; color: OrangeTheme.text-muted; font-size: 12px; }
-                        }
-
-                        if settings-tab == "shortcuts": VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "Keyboard Shortcuts"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
-                            Text { text: "Enter / Space / Up  —  Unlock Lock Screen"; color: OrangeTheme.text-secondary; font-size: 12.5px; }
-                            Text { text: "Esc  —  Close Launcher / Control Center / Lock"; color: OrangeTheme.text-secondary; font-size: 12.5px; }
-                            Text { text: "Double-click Window Titlebar  —  Maximize / Restore"; color: OrangeTheme.text-secondary; font-size: 12.5px; }
-                        }
-                    }
-                }
-            }
-
-            // WINDOW CONTENT: CITRUS NOTES
-            if win.id == "notes": VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
-
+            if root.mobile-active-app == "notes": VerticalLayout {
+                vertical-stretch: 1; padding: 12px; spacing: 8px;
                 HorizontalLayout {
-                    spacing: 8px;
-                    note-in := LineEdit {
-                        horizontal-stretch: 1;
-                        placeholder-text: "Write a persistent note and press Enter...";
-                        accepted(txt) => {
-                            if (txt != "") {
-                                root.add-note(txt);
-                                note-in.text = "";
-                            }
-                        }
-                    }
-                    OrangeButton {
-                        width: 72px;
-                        label: "Save";
-                        variant: "primary";
-                        clicked => {
-                            if (note-in.text != "") {
-                                root.add-note(note-in.text);
-                                note-in.text = "";
-                            }
-                        }
-                    }
+                    spacing: 6px;
+                    mn-in := LineEdit { horizontal-stretch: 1; placeholder-text: "New note..."; accepted(t) => { if (t != "") { root.add-note(t, "General"); mn-in.text = ""; } } }
+                    OrangeButton { width: 64px; label: "Add"; variant: "primary"; clicked => { if (mn-in.text != "") { root.add-note(mn-in.text, "General"); mn-in.text = ""; } } }
                 }
-
                 ScrollView {
                     vertical-stretch: 1;
                     VerticalLayout {
-                        spacing: 8px;
-                        for note[idx] in notes: OrangeSectionCard {
-                            min-height: 46px;
-                            HorizontalLayout {
-                                padding: 12px;
-                                spacing: 10px;
-                                alignment: space-between;
-                                Text {
-                                    text: note;
-                                    color: OrangeTheme.text-primary;
-                                    font-size: 12.5px;
-                                    wrap: word-wrap;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                OrangeButton {
-                                    width: 62px;
-                                    compact: true;
-                                    label: "Delete";
-                                    variant: "danger";
-                                    clicked => { root.delete-note(idx); }
-                                }
-                            }
+                        spacing: 6px;
+                        for n[idx] in notes: OrangeListRow {
+                            title: n.text;
+                            subtitle: n.category;
+                            trailing: "Delete";
+                            clickable: true;
+                            clicked => { root.delete-note(idx); }
                         }
                     }
                 }
             }
 
-            // WINDOW CONTENT: FILES
-            if win.id == "files": VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
+            if root.mobile-active-app == "terminal": VerticalLayout {
+                vertical-stretch: 1; padding: 12px; spacing: 8px;
+                Text { text: "cwd: " + terminal-cwd; color: OrangeTheme.sunset-amber; font-size: 11px; overflow: elide; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    Text { text: terminal-output; color: #d1d5db; font-size: 11.5px; wrap: word-wrap; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    mt-in := LineEdit { horizontal-stretch: 1; placeholder-text: "Command..."; accepted(c) => { if (c != "") { root.terminal-run(c); mt-in.text = ""; } } }
+                    OrangeButton { width: 60px; label: "Run"; variant: "primary"; clicked => { if (mt-in.text != "") { root.terminal-run(mt-in.text); mt-in.text = ""; } } }
+                }
+            }
 
-                OrangeSectionCard {
-                    height: 40px;
+            if root.mobile-active-app == "monitor": VerticalLayout {
+                vertical-stretch: 1; padding: 12px; spacing: 8px;
+                OrangeButton { label: "Refresh Telemetry"; variant: "primary"; clicked => { root.refresh-monitor(); } }
+                OrangeListRow { title: "OS"; trailing: sys-os + " " + sys-arch; }
+                OrangeListRow { title: "CPU"; trailing: sys-cpu; }
+                OrangeListRow { title: "Memory"; trailing: sys-memory; }
+                OrangeListRow { title: "Storage"; trailing: sys-storage; }
+            }
+
+            if root.mobile-active-app == "settings": ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    padding: 12px; spacing: 10px;
+                    OrangeSwitch { title: "Wi-Fi (Shell Preview)"; checked <=> root.wifi-enabled; toggled => { root.settings-changed(); } }
+                    OrangeSwitch { title: "Bluetooth (Shell Preview)"; checked <=> root.bluetooth-enabled; toggled => { root.settings-changed(); } }
+                    OrangeSwitch { title: "Slate Theme"; checked <=> root.slate-theme; toggled => { root.settings-changed(); } }
+                    OrangeSwitch { title: "Reduced Motion"; checked <=> root.reduced-motion; toggled => { root.settings-changed(); } }
+                    OrangeListRow { title: "OrangeOS Version"; trailing: "1.1 (" + sys-arch + ")"; }
+                    OrangeListRow { title: "Storage"; trailing: sys-storage; }
+                }
+            }
+            }
+        }
+
+        // =============================================================
+        // B & C. MEDIUM (Tablet) & DESKTOP WORKSPACE + MULTI-WINDOW WM
+        // =============================================================
+        if !root.is-compact(): Rectangle {
+            width: 100%; height: 100%;
+
+            HorizontalLayout {
+                padding: root.is-desktop() ? 24px : 16px;
+                spacing: 20px;
+                alignment: space-between;
+
+                // Desktop Icons Grid
+                VerticalLayout {
+                    spacing: 10px;
+                    alignment: start;
+
                     HorizontalLayout {
-                        padding-left: 8px; padding-right: 12px; spacing: 8px;
-                        OrangeButton { width: 50px; y: (parent.height - self.height) / 2; compact: true; label: "Up"; clicked => { root.files-up(); } }
-                        OrangeButton { width: 58px; y: (parent.height - self.height) / 2; compact: true; label: "Home"; clicked => { root.files-home(); } }
-                        Text {
-                            text: files-path;
-                            color: OrangeTheme.text-secondary;
-                            font-size: 12px;
-                            overflow: elide;
-                            vertical-alignment: center;
-                            horizontal-stretch: 1;
-                        }
+                        spacing: 10px;
+                        AppIconTile { label: "Files"; icon-kind: "files"; tapped => { root.files-home(); root.win-open("files"); } }
+                        AppIconTile { label: "Orange Store"; icon-kind: "store"; accent-icon: true; tapped => { root.win-open("store"); } }
                     }
-                }
-
-                ScrollView {
-                    vertical-stretch: 1;
-                    VerticalLayout {
-                        spacing: 5px;
-                        for entry in file-entries: Rectangle {
-                            height: 40px;
-                            border-radius: 8px;
-                            background: fe-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface;
-                            border-width: 1px;
-                            border-color: OrangeTheme.border-subtle;
-                            HorizontalLayout {
-                                padding-left: 10px; padding-right: 12px; spacing: 10px; alignment: space-between;
-                                HorizontalLayout {
-                                    spacing: 8px;
-                                    VectorIcon {
-                                        y: (parent.height - self.height) / 2;
-                                        kind: entry.is-dir ? "files" : "file";
-                                        icon-size: 16px;
-                                        icon-color: entry.is-dir ? OrangeTheme.accent : OrangeTheme.text-secondary;
-                                    }
-                                    Text { text: entry.name; color: OrangeTheme.text-primary; font-size: 12.5px; vertical-alignment: center; }
-                                }
-                                Text { text: entry.size-label; color: OrangeTheme.text-muted; font-size: 11px; vertical-alignment: center; }
-                            }
-                            fe-ta := TouchArea {
-                                mouse-cursor: entry.is-dir ? pointer : default;
-                                clicked => {
-                                    if (entry.is-dir) { root.files-open(entry.full-path); }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // WINDOW CONTENT: MONITOR
-            if win.id == "monitor": VerticalLayout {
-                padding: 14px;
-                spacing: 10px;
-
-                HorizontalLayout {
-                    alignment: space-between;
-                    Text { text: "Live Host & Kernel Telemetry"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; vertical-alignment: center; }
-                    OrangeButton { width: 80px; compact: true; label: "Refresh"; variant: "primary"; clicked => { root.refresh-monitor(); } }
-                }
-
-                for row in [
-                    { k: "Operating System", v: sys-os },
-                    { k: "Architecture", v: sys-arch },
-                    { k: "Hostname", v: sys-hostname },
-                    { k: "CPU Cores", v: sys-cpu },
-                    { k: "Memory", v: sys-memory },
-                    { k: "Display Backend", v: sys-backend },
-                    { k: "Installed .opa Apps", v: installed-apps.length + " registered" }
-                ]: Rectangle {
-                    height: 36px;
-                    border-radius: 8px;
-                    background: OrangeTheme.bg-surface;
-                    border-width: 1px;
-                    border-color: OrangeTheme.border-subtle;
                     HorizontalLayout {
-                        padding-left: 12px; padding-right: 12px; alignment: space-between;
-                        Text { text: row.k; color: OrangeTheme.text-secondary; font-size: 12px; vertical-alignment: center; }
-                        Text { text: row.v; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        spacing: 10px;
+                        AppIconTile { label: "Citrus Notes"; icon-kind: "notes"; tapped => { root.win-open("notes"); } }
+                        AppIconTile { label: "Terminal"; icon-kind: "terminal"; tapped => { root.win-open("terminal"); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        AppIconTile { label: "Monitor"; icon-kind: "monitor"; tapped => { root.refresh-monitor(); root.win-open("monitor"); } }
+                        AppIconTile { label: "Settings"; icon-kind: "settings"; tapped => { root.win-open("settings"); } }
+                    }
+
+                    if installed-apps.length > 0: HorizontalLayout {
+                        spacing: 10px;
+                        for app in installed-apps: AppIconTile {
+                            label: app.name;
+                            letter-fallback: app.glyph;
+                            accent-icon: true;
+                            tapped => {
+                                if (app.package-id == "com.orangeos.notes") {
+                                    root.win-open("notes");
+                                } else {
+                                    root.launch-compositor-app(app.package-id);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Right Desktop/Tablet Info Panel
+                VerticalLayout {
+                    width: root.is-desktop() ? 310px : 260px;
+                    spacing: 12px;
+                    alignment: start;
+
+                    OrangeSectionCard {
+                        height: 114px;
+                        VerticalLayout {
+                            padding: 16px; spacing: 4px; alignment: space-between;
+                            Text { text: clock-text; color: OrangeTheme.text-primary; font-size: 36px; font-weight: 600; letter-spacing: -1px; }
+                            Text { text: date-text + " · " + user-name + " · W" + active-workspace; color: OrangeTheme.text-secondary; font-size: 12px; }
+                        }
+                    }
+
+                    OrangeSectionCard {
+                        height: 178px;
+                        VerticalLayout {
+                            padding: 16px; spacing: 7px;
+                            Text { text: "System Overview"; color: OrangeTheme.text-primary; font-size: 13px; font-weight: 600; }
+                            HorizontalLayout { alignment: space-between; Text { text: "Platform"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: sys-os + " · " + sys-arch; color: OrangeTheme.text-primary; font-size: 11.5px; } }
+                            HorizontalLayout { alignment: space-between; Text { text: "CPU"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: sys-cpu; color: OrangeTheme.text-primary; font-size: 11.5px; } }
+                            HorizontalLayout { alignment: space-between; Text { text: "Storage"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: sys-storage; color: OrangeTheme.text-primary; font-size: 11.5px; overflow: elide; } }
+                            HorizontalLayout { alignment: space-between; Text { text: ".opa Apps"; color: OrangeTheme.text-muted; font-size: 11.5px; } Text { text: installed-apps.length + " installed"; color: OrangeTheme.success; font-size: 11.5px; font-weight: 600; } }
+                        }
                     }
                 }
             }
 
-            // WINDOW CONTENT: TERMINAL
-            if win.id == "terminal": VerticalLayout {
-                padding: 12px;
-                spacing: 8px;
+            // ---------------------------------------------------------
+            // MULTI-WINDOW STACK (filtered by active-workspace)
+            // ---------------------------------------------------------
+            for win in open-windows: DesktopWindow {
+                visible: !win.minimized && win.workspace == root.active-workspace;
+                title: win.title;
+                icon-kind: win.icon-kind;
+                is-active: win.focused;
+                is-maximized: win.maximized;
+                reduced-motion: root.reduced-motion;
+                workspace-width: workspace.width;
+                workspace-height: workspace.height;
+                win-x: win.win-x;
+                win-y: win.win-y;
+                win-width: win.default-w;
+                win-height: win.default-h;
 
-                HorizontalLayout {
-                    alignment: space-between;
-                    Text { text: "cwd: " + terminal-cwd; color: OrangeTheme.sunset-amber; font-size: 11.5px; overflow: elide; vertical-alignment: center; }
-                    OrangeButton { width: 60px; compact: true; label: "Clear"; clicked => { root.terminal-clear(); } }
-                }
+                focus-requested => { root.win-focus(win.id); }
+                minimize-requested => { root.win-minimize(win.id); }
+                maximize-toggled => { root.win-maximize(win.id); }
+                snap-left-requested => { root.win-snap-left(win.id, workspace.width, workspace.height); }
+                snap-right-requested => { root.win-snap-right(win.id, workspace.width, workspace.height); }
+                close-requested => { root.win-close(win.id); }
+                position-committed(nx, ny) => { root.win-move(win.id, nx, ny); }
+                size-committed(nw, nh) => { root.win-resize(win.id, nw, nh); }
 
-                Rectangle {
-                    vertical-stretch: 1;
-                    border-radius: 8px;
-                    background: #090a0e;
-                    border-width: 1px;
-                    border-color: OrangeTheme.border-subtle;
+                // 1. ORANGE STORE
+                if win.id == "store": VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for flt in [
+                            { id: "all", label: "All" },
+                            { id: "native", label: "Native" },
+                            { id: "android-apk", label: "Android APK" },
+                            { id: "wasm", label: "Wasm" }
+                        ]: OrangeButton {
+                            compact: true; label: flt.label;
+                            variant: root.store-filter == flt.id ? "primary" : "secondary";
+                            clicked => { root.store-filter = flt.id; }
+                        }
+                        LineEdit { horizontal-stretch: 1; placeholder-text: "Search packages..."; text: root.store-query; edited(q) => { root.store-query = q; root.store-search(q); } }
+                    }
+
                     ScrollView {
-                        width: 100%; height: 100%;
-                        Text {
-                            padding: 10px;
-                            text: terminal-output;
-                            color: #d1d5db;
-                            font-size: 12px;
-                            wrap: word-wrap;
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            for item in store-items: Rectangle {
+                                visible: (root.store-filter == "all" || root.store-filter == item.kind);
+                                height: (root.store-filter == "all" || root.store-filter == item.kind) ? 74px : 0px;
+                                border-radius: OrangeTheme.radius-card;
+                                background: OrangeTheme.bg-surface;
+                                border-width: 1px;
+                                border-color: root.store-selected-id == item.id ? OrangeTheme.accent-border : OrangeTheme.border-subtle;
+
+                                if (root.store-filter == "all" || root.store-filter == item.kind): HorizontalLayout {
+                                    padding: 12px; spacing: 12px; alignment: space-between;
+                                    HorizontalLayout {
+                                        spacing: 12px;
+                                        Rectangle {
+                                            width: 42px; height: 42px; y: (parent.height - self.height) / 2;
+                                            border-radius: 10px; background: OrangeTheme.accent-soft;
+                                            border-width: 1px; border-color: OrangeTheme.accent-border;
+                                            VectorIcon { x: 11px; y: 11px; kind: "store"; icon-size: 20px; icon-color: OrangeTheme.accent; }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center; spacing: 2px;
+                                            Text { text: item.name + "  v" + item.version; color: OrangeTheme.text-primary; font-size: 13.5px; font-weight: 600; }
+                                            Text { text: item.subtitle + " · " + item.kind + " · perms: " + item.permissions; color: OrangeTheme.text-secondary; font-size: 11px; overflow: elide; }
+                                        }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        if item.installed: OrangeButton {
+                                            width: 78px; y: (parent.height - self.height) / 2;
+                                            compact: true; label: "Uninstall"; variant: "danger";
+                                            clicked => { root.store-uninstall(item.id); }
+                                        }
+                                        OrangeButton {
+                                            width: 70px; y: (parent.height - self.height) / 2;
+                                            compact: true; label: item.installed ? "Open" : "Get";
+                                            variant: item.installed ? "secondary" : "primary";
+                                            clicked => { root.store-action(item.id); }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
 
-                HorizontalLayout {
-                    spacing: 8px;
-                    t-in := LineEdit {
-                        horizontal-stretch: 1;
-                        placeholder-text: "Enter command (dir, ls, whoami, cd .., clear)...";
-                        accepted(cmd) => {
-                            if (cmd != "") {
-                                root.terminal-run(cmd);
-                                t-in.text = "";
+                // 2. SETTINGS (Complete 9-Category Desktop Settings)
+                if win.id == "settings": HorizontalLayout {
+                    padding: 14px; spacing: 12px;
+
+                    OrangeSectionCard {
+                        width: 184px;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                padding: 8px; spacing: 4px; alignment: start;
+                                for cat in [
+                                    { id: "personalization", label: "Personalization" },
+                                    { id: "network", label: "Network" },
+                                    { id: "display", label: "Display" },
+                                    { id: "sound", label: "Sound" },
+                                    { id: "apps", label: "Applications" },
+                                    { id: "storage", label: "Storage" },
+                                    { id: "system", label: "System & About" },
+                                    { id: "accessibility", label: "Accessibility" },
+                                    { id: "shortcuts", label: "Shortcuts" }
+                                ]: Rectangle {
+                                    height: 32px; border-radius: 7px;
+                                    background: root.settings-tab == cat.id ? OrangeTheme.accent-soft : (cat-ta.has-hover ? OrangeTheme.bg-hover : transparent);
+                                    border-width: root.settings-tab == cat.id ? 1px : 0px;
+                                    border-color: OrangeTheme.accent-border;
+                                    Text {
+                                        x: 10px; text: cat.label;
+                                        color: root.settings-tab == cat.id ? OrangeTheme.sunset-amber : OrangeTheme.text-primary;
+                                        font-size: 12px; font-weight: root.settings-tab == cat.id ? 600 : 500;
+                                        vertical-alignment: center;
+                                    }
+                                    cat-ta := TouchArea { mouse-cursor: pointer; clicked => { root.settings-tab = cat.id; } }
+                                }
                             }
                         }
                     }
-                    OrangeButton {
-                        width: 68px;
-                        label: "Run";
-                        variant: "primary";
-                        clicked => {
-                            if (t-in.text != "") {
-                                root.terminal-run(t-in.text);
-                                t-in.text = "";
+
+                    OrangeSectionCard {
+                        horizontal-stretch: 1;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                padding: 18px; spacing: 12px; alignment: start;
+
+                                if settings-tab == "personalization": VerticalLayout {
+                                    spacing: 12px;
+                                    Text { text: "Personalization"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        Text { text: "Display Name"; color: OrangeTheme.text-secondary; font-size: 12.5px; vertical-alignment: center; width: 100px; }
+                                        LineEdit { text: root.user-name; edited(v) => { root.user-name = v; root.settings-changed(); } }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: "Wallpaper"; color: OrangeTheme.text-secondary; font-size: 12.5px; vertical-alignment: center; width: 100px; }
+                                        OrangeButton { compact: true; label: "Obsidian"; variant: root.wallpaper-id == 0 ? "primary" : "secondary"; clicked => { root.wallpaper-id = 0; root.settings-changed(); } }
+                                        OrangeButton { compact: true; label: "Charcoal"; variant: root.wallpaper-id == 1 ? "primary" : "secondary"; clicked => { root.wallpaper-id = 1; root.settings-changed(); } }
+                                        OrangeButton { compact: true; label: "Slate"; variant: root.wallpaper-id == 2 ? "primary" : "secondary"; clicked => { root.wallpaper-id = 2; root.settings-changed(); } }
+                                    }
+                                    OrangeSwitch { title: "Slate Surface Mode"; subtitle: "Alternate cool slate desktop backdrop"; checked <=> root.slate-theme; toggled => { root.settings-changed(); } }
+                                    OrangeSwitch { title: "Mobile Weather Widget"; subtitle: "Show weather card in Compact mode"; checked <=> root.show-mobile-weather; }
+                                    OrangeSwitch { title: "Mobile System Widget"; subtitle: "Show memory & CPU card in Compact mode"; checked <=> root.show-mobile-system; }
+                                }
+
+                                if settings-tab == "network": VerticalLayout {
+                                    spacing: 12px;
+                                    Text { text: "Network & Connectivity (Shell Preview)"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeSwitch { title: "Wi-Fi"; subtitle: root.wifi-enabled ? "Shell Preview: Connected" : "Shell Preview: Disabled"; checked <=> root.wifi-enabled; toggled => { root.settings-changed(); } }
+                                    OrangeSwitch { title: "Bluetooth"; subtitle: root.bluetooth-enabled ? "Shell Preview: Ready" : "Shell Preview: Off"; checked <=> root.bluetooth-enabled; toggled => { root.settings-changed(); } }
+                                    OrangeListRow { title: "Host Connectivity"; subtitle: "Managed by host OS when running on Windows"; trailing: sys-os; }
+                                }
+
+                                if settings-tab == "display": VerticalLayout {
+                                    spacing: 12px;
+                                    Text { text: "Display"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeListRow { title: "Viewport Resolution"; trailing: round(root.width / 1px) + " x " + round(root.height / 1px); }
+                                    OrangeListRow { title: "Adaptive Layout Mode"; trailing: root.is-desktop() ? "Desktop" : (root.is-medium() ? "Tablet" : "Mobile"); }
+                                    OrangeSlider { label: "Brightness"; value <=> root.brightness; changed => { root.settings-changed(); } }
+                                    OrangeSwitch { title: "Safe-Area Overlay Guides"; subtitle: "Show top bar safe-area bounds"; checked <=> root.safe-area-guides; }
+                                }
+
+                                if settings-tab == "sound": VerticalLayout {
+                                    spacing: 12px;
+                                    Text { text: "Sound (Shell Preview)"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeSlider { label: "Output Vol"; value <=> root.volume; changed => { root.settings-changed(); } }
+                                    OrangeListRow { title: "Audio Backend"; subtitle: "Host-managed audio output"; trailing: "Default Output"; }
+                                }
+
+                                if settings-tab == "apps": VerticalLayout {
+                                    spacing: 10px;
+                                    Text { text: "Installed .opa Applications (" + installed-apps.length + ")"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    if installed-apps.length == 0: Text { text: "No .opa packages installed yet. Install apps from Orange Store."; color: OrangeTheme.text-muted; font-size: 12px; }
+                                    for app in installed-apps: OrangeListRow {
+                                        title: app.name;
+                                        subtitle: app.package-id + " · " + app.runtime;
+                                        trailing: "Uninstall";
+                                        clickable: true;
+                                        clicked => { root.store-uninstall(app.package-id); }
+                                    }
+                                }
+
+                                if settings-tab == "storage": VerticalLayout {
+                                    spacing: 12px;
+                                    Text { text: "Storage"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeListRow { title: "Primary Disk"; subtitle: "Live host filesystem capacity"; trailing: sys-storage; }
+                                    OrangeListRow { title: "App Registry"; subtitle: "Local .opa package installations"; trailing: installed-apps.length + " packages"; }
+                                }
+
+                                if settings-tab == "system": VerticalLayout {
+                                    spacing: 10px;
+                                    Text { text: "System & About"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeListRow { title: "OrangeOS"; trailing: "1.1"; }
+                                    OrangeListRow { title: "Host OS"; trailing: sys-os + " (" + sys-arch + ")"; }
+                                    OrangeListRow { title: "Hostname"; trailing: sys-hostname; }
+                                    OrangeListRow { title: "CPU"; trailing: sys-cpu; }
+                                    OrangeListRow { title: "Display Backend"; trailing: sys-backend; }
+                                    OrangeListRow { title: "Author & License"; trailing: "Jojin John · MIT"; }
+                                }
+
+                                if settings-tab == "accessibility": VerticalLayout {
+                                    spacing: 12px;
+                                    Text { text: "Accessibility"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeSwitch { title: "Reduced Motion"; subtitle: "Minimize UI transitions and animations"; checked <=> root.reduced-motion; toggled => { root.settings-changed(); } }
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: "Text Scale"; color: OrangeTheme.text-secondary; font-size: 12.5px; vertical-alignment: center; width: 90px; }
+                                        OrangeButton { compact: true; label: "90%"; variant: abs(root.text-scale - 0.9) < 0.05 ? "primary" : "secondary"; clicked => { root.text-scale = 0.9; root.settings-changed(); } }
+                                        OrangeButton { compact: true; label: "100%"; variant: abs(root.text-scale - 1.0) < 0.05 ? "primary" : "secondary"; clicked => { root.text-scale = 1.0; root.settings-changed(); } }
+                                        OrangeButton { compact: true; label: "115%"; variant: abs(root.text-scale - 1.15) < 0.05 ? "primary" : "secondary"; clicked => { root.text-scale = 1.15; root.settings-changed(); } }
+                                    }
+                                }
+
+                                if settings-tab == "shortcuts": VerticalLayout {
+                                    spacing: 8px;
+                                    Text { text: "Keyboard & Shortcuts"; color: OrangeTheme.text-primary; font-size: 15px; font-weight: 600; }
+                                    OrangeListRow { title: "Unlock Lock Screen"; trailing: "Enter / Space / Up"; }
+                                    OrangeListRow { title: "Close Overlay / Lock"; trailing: "Esc"; }
+                                    OrangeListRow { title: "Maximize / Restore Window"; trailing: "Double-click Titlebar"; }
+                                    OrangeListRow { title: "Tab Focus Navigation"; trailing: "Tab / Shift+Tab"; }
+                                }
                             }
+                        }
+                    }
+                }
+
+                // 3. CITRUS NOTES (Create, Edit, Pin, Search, Categories)
+                if win.id == "notes": VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for cat in ["All", "General", "Work", "Ideas", "System"]: OrangeButton {
+                            compact: true; label: cat;
+                            variant: root.notes-filter == cat ? "primary" : "secondary";
+                            clicked => { root.notes-filter = cat; }
+                        }
+                        LineEdit { horizontal-stretch: 1; placeholder-text: "Search notes..."; text: root.notes-query; edited(q) => { root.notes-query = q; root.notes-search(q); } }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        note-in := LineEdit {
+                            horizontal-stretch: 1;
+                            placeholder-text: root.notes-editing-index >= 0 ? "Edit selected note and press Enter..." : "Write a persistent note and press Enter...";
+                            accepted(txt) => {
+                                if (txt != "") {
+                                    if (root.notes-editing-index >= 0) {
+                                        root.update-note(root.notes-editing-index, txt);
+                                        root.notes-editing-index = -1;
+                                    } else {
+                                        root.add-note(txt, root.notes-filter == "All" ? "General" : root.notes-filter);
+                                    }
+                                    note-in.text = "";
+                                }
+                            }
+                        }
+                        OrangeButton {
+                            width: 72px; label: root.notes-editing-index >= 0 ? "Update" : "Save"; variant: "primary";
+                            clicked => {
+                                if (note-in.text != "") {
+                                    if (root.notes-editing-index >= 0) {
+                                        root.update-note(root.notes-editing-index, note-in.text);
+                                        root.notes-editing-index = -1;
+                                    } else {
+                                        root.add-note(note-in.text, root.notes-filter == "All" ? "General" : root.notes-filter);
+                                    }
+                                    note-in.text = "";
+                                }
+                            }
+                        }
+                    }
+
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            spacing: 8px;
+                            for note[idx] in notes: Rectangle {
+                                visible: root.notes-filter == "All" || root.notes-filter == note.category;
+                                height: (root.notes-filter == "All" || root.notes-filter == note.category) ? 54px : 0px;
+                                border-radius: OrangeTheme.radius-card;
+                                background: OrangeTheme.bg-surface;
+                                border-width: 1px;
+                                border-color: note.pinned ? OrangeTheme.accent-border : OrangeTheme.border-subtle;
+
+                                if (root.notes-filter == "All" || root.notes-filter == note.category): HorizontalLayout {
+                                    padding: 10px; spacing: 8px; alignment: space-between;
+                                    VerticalLayout {
+                                        horizontal-stretch: 1; alignment: center; spacing: 2px;
+                                        Text { text: note.text; color: OrangeTheme.text-primary; font-size: 12.5px; overflow: elide; }
+                                        Text { text: (note.pinned ? "Pinned · " : "") + note.category; color: note.pinned ? OrangeTheme.sunset-amber : OrangeTheme.text-muted; font-size: 10.5px; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 4px;
+                                        OrangeButton { width: 50px; compact: true; label: note.pinned ? "Unpin" : "Pin"; clicked => { root.toggle-pin-note(idx); } }
+                                        OrangeButton { width: 48px; compact: true; label: "Edit"; clicked => { root.notes-editing-index = idx; note-in.text = note.text; } }
+                                        OrangeButton { width: 54px; compact: true; label: "Del"; variant: "danger"; clicked => { root.delete-note(idx); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. FILES (Sidebar + History + Search + Sort + List/Grid)
+                if win.id == "files": HorizontalLayout {
+                    padding: 12px; spacing: 12px;
+
+                    // Sidebar Bookmarks
+                    OrangeSectionCard {
+                        width: 146px;
+                        VerticalLayout {
+                            padding: 8px; spacing: 4px; alignment: start;
+                            Text { text: "Places"; color: OrangeTheme.text-muted; font-size: 11px; font-weight: 600; }
+                            for bm in folder-bookmarks: Rectangle {
+                                height: 30px; border-radius: 7px;
+                                background: files-path == bm.path ? OrangeTheme.accent-soft : (bm-ta.has-hover ? OrangeTheme.bg-hover : transparent);
+                                HorizontalLayout {
+                                    padding-left: 8px; spacing: 6px;
+                                    VectorIcon { y: (parent.height - self.height) / 2; kind: "files"; icon-size: 14px; icon-color: files-path == bm.path ? OrangeTheme.accent : OrangeTheme.text-secondary; }
+                                    Text { text: bm.label; color: OrangeTheme.text-primary; font-size: 12px; vertical-alignment: center; }
+                                }
+                                bm-ta := TouchArea { mouse-cursor: pointer; clicked => { root.files-open(bm.path); } }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 1; spacing: 8px;
+
+                        // Tabs Bar
+                        HorizontalLayout {
+                            spacing: 6px;
+                            for tb in [0, 1]: OrangeButton {
+                                compact: true;
+                                label: "Tab " + (tb + 1);
+                                variant: root.files-active-tab == tb ? "primary" : "secondary";
+                                clicked => { root.files-tab-switch(tb); }
+                            }
+                        }
+
+                        // Toolbar: History, Path, Sort, View
+                        OrangeSectionCard {
+                            height: 40px;
+                            HorizontalLayout {
+                                padding-left: 8px; padding-right: 8px; spacing: 6px;
+                                OrangeIconButton { y: (parent.height - self.height) / 2; icon-kind: "back"; accessible-name: "Back"; clicked => { root.files-back(); } }
+                                OrangeButton { width: 44px; y: (parent.height - self.height) / 2; compact: true; label: "Up"; clicked => { root.files-up(); } }
+                                Text { text: files-path; color: OrangeTheme.text-secondary; font-size: 11.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                                OrangeButton { width: 68px; y: (parent.height - self.height) / 2; compact: true; label: files-sort-size ? "Size ↓" : "Name"; clicked => { root.files-sort-size = !root.files-sort-size; root.files-filter-changed(root.files-query, root.files-sort-size); } }
+                                OrangeIconButton { y: (parent.height - self.height) / 2; icon-kind: files-grid-view ? "list" : "grid"; accessible-name: "Toggle List or Grid"; clicked => { root.files-grid-view = !root.files-grid-view; } }
+                            }
+                        }
+
+                        LineEdit {
+                            placeholder-text: "Filter current folder...";
+                            text: root.files-query;
+                            edited(q) => { root.files-query = q; root.files-filter-changed(q, root.files-sort-size); }
+                        }
+
+                        HorizontalLayout {
+                            vertical-stretch: 1; spacing: 10px;
+
+                            ScrollView {
+                                horizontal-stretch: 1;
+                                VerticalLayout {
+                                    spacing: 5px;
+                                    for entry in file-entries: Rectangle {
+                                        height: 38px; border-radius: 8px;
+                                        background: fe-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface;
+                                        border-width: 1px; border-color: OrangeTheme.border-subtle;
+                                        HorizontalLayout {
+                                            padding-left: 10px; padding-right: 12px; spacing: 10px; alignment: space-between;
+                                            HorizontalLayout {
+                                                spacing: 8px;
+                                                VectorIcon { y: (parent.height - self.height) / 2; kind: entry.is-dir ? "files" : "file"; icon-size: 15px; icon-color: entry.is-dir ? OrangeTheme.accent : OrangeTheme.text-secondary; }
+                                                Text { text: entry.name; color: OrangeTheme.text-primary; font-size: 12.5px; vertical-alignment: center; }
+                                            }
+                                            Text { text: entry.size-label; color: OrangeTheme.text-muted; font-size: 11px; vertical-alignment: center; }
+                                        }
+                                        fe-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                if (entry.is-dir) { root.files-open(entry.full-path); }
+                                                else { root.files-select(entry.full-path); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // File Preview Pane
+                            OrangeSectionCard {
+                                width: 210px;
+                                VerticalLayout {
+                                    padding: 10px; spacing: 6px;
+                                    Text { text: "Preview"; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 600; }
+                                    ScrollView {
+                                        vertical-stretch: 1;
+                                        Text { text: files-preview-text; color: OrangeTheme.text-secondary; font-size: 11px; wrap: word-wrap; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. MONITOR
+                if win.id == "monitor": ScrollView {
+                    VerticalLayout {
+                        padding: 14px; spacing: 8px;
+                        HorizontalLayout {
+                            alignment: space-between;
+                            Text { text: "Live Host & OrangeOS Telemetry"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+                            OrangeButton { width: 80px; compact: true; label: "Refresh"; variant: "primary"; clicked => { root.refresh-monitor(); } }
+                        }
+                        OrangeListRow { title: "Operating System"; trailing: sys-os + " (" + sys-arch + ")"; }
+                        OrangeListRow { title: "Hostname"; trailing: sys-hostname; }
+                        OrangeListRow { title: "CPU Cores"; trailing: sys-cpu; }
+                        OrangeSectionCard {
+                            height: 54px;
+                            VerticalLayout {
+                                padding: 10px; spacing: 6px;
+                                HorizontalLayout {
+                                    alignment: space-between;
+                                    Text { text: "Physical Memory"; color: OrangeTheme.text-secondary; font-size: 12px; }
+                                    Text { text: sys-memory; color: OrangeTheme.text-primary; font-size: 12px; font-weight: 600; }
+                                }
+                                Rectangle {
+                                    height: 6px; border-radius: 3px; background: #262b38;
+                                    Rectangle {
+                                        x: 0; y: 0;
+                                        width: max(4px, parent.width * clamp(root.sys-memory-ratio, 0.0, 1.0));
+                                        height: 100%; border-radius: 3px; background: OrangeTheme.accent;
+                                    }
+                                }
+                            }
+                        }
+                        OrangeListRow { title: "Storage"; trailing: sys-storage; }
+                        OrangeListRow { title: "Display Backend"; trailing: sys-backend; }
+                        OrangeListRow { title: "Open Windows"; trailing: taskbar-windows.length + " active"; }
+                    }
+                }
+
+                // 6. TERMINAL (with Tabs + History Prev/Next)
+                if win.id == "terminal": VerticalLayout {
+                    padding: 12px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        for tb in [0, 1]: OrangeButton {
+                            compact: true;
+                            label: "Shell " + (tb + 1);
+                            variant: root.terminal-active-tab == tb ? "primary" : "secondary";
+                            clicked => { root.terminal-tab-switch(tb); }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: space-between; spacing: 6px;
+                        Text { text: "cwd: " + terminal-cwd; color: OrangeTheme.sunset-amber; font-size: 11.5px; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
+                        OrangeButton { width: 52px; compact: true; label: "Prev"; clicked => { root.terminal-history-prev(); } }
+                        OrangeButton { width: 52px; compact: true; label: "Next"; clicked => { root.terminal-history-next(); } }
+                        OrangeButton { width: 56px; compact: true; label: "Clear"; clicked => { root.terminal-clear(); } }
+                    }
+                    Rectangle {
+                        vertical-stretch: 1; border-radius: 8px; background: #090a0e;
+                        border-width: 1px; border-color: OrangeTheme.border-subtle;
+                        ScrollView {
+                            width: 100%; height: 100%;
+                            VerticalLayout {
+                                padding: 10px;
+                                Text { text: terminal-output; color: #d1d5db; font-size: 12px; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        t-in := LineEdit {
+                            horizontal-stretch: 1;
+                            text <=> root.terminal-input-text;
+                            placeholder-text: "Enter command (dir, ls, whoami, cd .., clear)...";
+                            accepted(cmd) => { if (cmd != "") { root.terminal-run(cmd); root.terminal-input-text = ""; } }
+                        }
+                        OrangeButton {
+                            width: 68px; label: "Run"; variant: "primary";
+                            clicked => { if (root.terminal-input-text != "") { root.terminal-run(root.terminal-input-text); root.terminal-input-text = ""; } }
                         }
                     }
                 }
@@ -872,96 +1274,108 @@ export component OrangeShellWindow inherits Window {
     }
 
     // -----------------------------------------------------------------
-    // Bottom Taskbar (48px) — Launcher + Running Windows + Task Switching
+    // FLOATING DOCK (Desktop & Medium) OR MOBILE GESTURE BAR
     // -----------------------------------------------------------------
     Rectangle {
-        x: 0;
-        y: parent.height - 48px;
-        width: 100%;
-        height: 48px;
-        background: #0b0c10f5;
+        x: root.is-compact() ? 0px : (parent.width - self.width) / 2;
+        y: root.is-compact() ? parent.height - 42px : parent.height - 52px;
+        width: root.is-compact() ? parent.width : min(parent.width - 24px, 760px);
+        height: root.is-compact() ? 42px : 46px;
+        border-radius: root.is-compact() ? 0px : 14px;
+        background: #0b0c10f2;
         border-width: 1px;
-        border-color: OrangeTheme.border-subtle;
+        border-color: root.is-compact() ? OrangeTheme.border-subtle : OrangeTheme.border-strong;
+        drop-shadow-blur: root.is-compact() ? 0px : 16px;
+        drop-shadow-color: #00000080;
 
-        HorizontalLayout {
+        if root.is-compact(): HorizontalLayout {
+            padding-left: 24px; padding-right: 24px; alignment: space-around;
+            OrangeIconButton { y: (parent.height - self.height) / 2; icon-kind: "back"; accessible-name: "Back"; clicked => { root.mobile-active-app = ""; } }
+            OrangeIconButton { y: (parent.height - self.height) / 2; icon-kind: "home"; accessible-name: "Mobile Home"; active: root.mobile-active-app == ""; clicked => { root.mobile-active-app = ""; } }
+            OrangeIconButton { y: (parent.height - self.height) / 2; icon-kind: "control"; accessible-name: "Control Center"; active: root.control-center-open; clicked => { root.control-center-open = !root.control-center-open; } }
+        }
+
+        if !root.is-compact(): HorizontalLayout {
             padding-left: OrangeTheme.space-md;
             padding-right: OrangeTheme.space-md;
             spacing: OrangeTheme.space-sm;
             alignment: start;
 
-            // Launcher Button
-            Rectangle {
+            OrangeIconButton {
                 width: 36px; height: 34px;
                 y: (parent.height - self.height) / 2;
-                border-radius: 8px;
-                background: launcher-open ? OrangeTheme.accent-soft : (lt-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface);
-                border-width: 1px;
-                border-color: launcher-open ? OrangeTheme.accent-border : OrangeTheme.border-subtle;
-                VectorIcon { x: 9px; y: 8px; kind: "apps"; icon-size: 18px; icon-color: launcher-open ? OrangeTheme.accent : OrangeTheme.text-primary; }
-                lt-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => {
-                        root.control-center-open = false;
-                        root.launcher-open = !root.launcher-open;
-                    }
+                icon-kind: "apps";
+                accessible-name: "Application Launcher";
+                active: root.launcher-open;
+                clicked => {
+                    root.control-center-open = false;
+                    root.context-menu-open = false;
+                    root.launcher-open = !root.launcher-open;
                 }
             }
 
             Rectangle { width: 1px; height: 22px; y: (parent.height - self.height) / 2; background: OrangeTheme.border-subtle; }
 
-            // Running Window Pills
             for tw in taskbar-windows: Rectangle {
-                width: 136px; height: 34px;
+                visible: tw.workspace == root.active-workspace;
+                width: tw.workspace == root.active-workspace ? 136px : 0px;
+                height: 34px;
                 y: (parent.height - self.height) / 2;
                 border-radius: 8px;
                 background: tw.focused && !tw.minimized ? OrangeTheme.bg-elevated : (tw-ta.has-hover ? OrangeTheme.bg-hover : OrangeTheme.bg-surface);
                 border-width: 1px;
                 border-color: tw.focused && !tw.minimized ? OrangeTheme.accent-border : OrangeTheme.border-subtle;
 
-                HorizontalLayout {
+                if tw.workspace == root.active-workspace: HorizontalLayout {
                     padding-left: 10px; padding-right: 10px; spacing: 8px; alignment: start;
-                    VectorIcon {
-                        y: (parent.height - self.height) / 2;
-                        kind: tw.icon-kind;
-                        icon-size: 15px;
-                        icon-color: tw.focused && !tw.minimized ? OrangeTheme.accent : OrangeTheme.text-secondary;
-                    }
-                    Text {
-                        text: tw.title;
-                        color: tw.minimized ? OrangeTheme.text-muted : OrangeTheme.text-primary;
-                        font-size: 12px;
-                        font-weight: tw.focused ? 600 : 500;
-                        overflow: elide;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
+                    VectorIcon { y: (parent.height - self.height) / 2; kind: tw.icon-kind; icon-size: 15px; icon-color: tw.focused && !tw.minimized ? OrangeTheme.accent : OrangeTheme.text-secondary; }
+                    Text { text: tw.title; color: tw.minimized ? OrangeTheme.text-muted : OrangeTheme.text-primary; font-size: 12px; font-weight: tw.focused ? 600 : 500; overflow: elide; vertical-alignment: center; horizontal-stretch: 1; }
                 }
 
-                // Active bottom indicator
-                if tw.focused && !tw.minimized: Rectangle {
-                    x: (parent.width - 20px) / 2;
-                    y: parent.height - 3px;
-                    width: 20px; height: 2px;
-                    border-radius: 1px;
-                    background: OrangeTheme.accent;
+                if tw.workspace == root.active-workspace && tw.focused && !tw.minimized: Rectangle {
+                    x: (parent.width - 20px) / 2; y: parent.height - 3px;
+                    width: 20px; height: 2px; border-radius: 1px; background: OrangeTheme.accent;
                 }
 
-                tw-ta := TouchArea {
-                    mouse-cursor: pointer;
-                    clicked => { root.win-taskbar-click(tw.id); }
-                }
+                tw-ta := TouchArea { mouse-cursor: pointer; clicked => { root.win-taskbar-click(tw.id); } }
             }
         }
     }
 
     // -----------------------------------------------------------------
-    // Application Launcher Overlay
+    // DESKTOP RIGHT-CLICK CONTEXT MENU
+    // -----------------------------------------------------------------
+    if context-menu-open && root.is-desktop() && !locked: Rectangle {
+        x: root.context-menu-x;
+        y: root.context-menu-y;
+        width: 196px;
+        height: 194px;
+        border-radius: OrangeTheme.radius-card;
+        background: #141720f8;
+        border-width: 1px;
+        border-color: OrangeTheme.border-strong;
+        drop-shadow-blur: 18px;
+        drop-shadow-color: #00000088;
+
+        VerticalLayout {
+            padding: 6px; spacing: 4px;
+            OrangeButton { compact: true; variant: "ghost"; label: "Open Files"; clicked => { root.context-menu-open = false; root.files-home(); root.win-open("files"); } }
+            OrangeButton { compact: true; variant: "ghost"; label: "New Citrus Note"; clicked => { root.context-menu-open = false; root.win-open("notes"); } }
+            OrangeButton { compact: true; variant: "ghost"; label: "Open Terminal"; clicked => { root.context-menu-open = false; root.win-open("terminal"); } }
+            OrangeButton { compact: true; variant: "ghost"; label: "Personalize Desktop"; clicked => { root.context-menu-open = false; root.settings-tab = "personalization"; root.win-open("settings"); } }
+            Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
+            OrangeButton { compact: true; variant: "ghost"; label: "Lock Screen"; clicked => { root.context-menu-open = false; root.locked = true; } }
+        }
+    }
+
+    // -----------------------------------------------------------------
+    // APPLICATION LAUNCHER OVERLAY
     // -----------------------------------------------------------------
     if launcher-open && !locked: Rectangle {
         x: 12px;
-        y: parent.height - 48px - 340px - 8px;
+        y: parent.height - 48px - 332px - 8px;
         width: min(parent.width - 24px, 420px);
-        height: 340px;
+        height: 332px;
         border-radius: OrangeTheme.radius-window;
         background: #12141cf8;
         border-width: 1px;
@@ -970,37 +1384,33 @@ export component OrangeShellWindow inherits Window {
         drop-shadow-color: #00000088;
 
         VerticalLayout {
-            padding: 16px;
-            spacing: 12px;
-
+            padding: 16px; spacing: 12px;
             Text { text: "Applications"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; }
-
             HorizontalLayout {
                 alignment: space-around;
-                DesktopAppIcon { label: "Store"; icon-kind: "store"; accent-icon: true; tapped => { root.launcher-open = false; root.win-open("store"); } }
-                DesktopAppIcon { label: "Settings"; icon-kind: "settings"; tapped => { root.launcher-open = false; root.win-open("settings"); } }
-                DesktopAppIcon { label: "Notes"; icon-kind: "notes"; tapped => { root.launcher-open = false; root.win-open("notes"); } }
-                DesktopAppIcon { label: "Terminal"; icon-kind: "terminal"; tapped => { root.launcher-open = false; root.win-open("terminal"); } }
+                AppIconTile { label: "Store"; icon-kind: "store"; accent-icon: true; tapped => { root.launcher-open = false; root.win-open("store"); } }
+                AppIconTile { label: "Settings"; icon-kind: "settings"; tapped => { root.launcher-open = false; root.win-open("settings"); } }
+                AppIconTile { label: "Notes"; icon-kind: "notes"; tapped => { root.launcher-open = false; root.win-open("notes"); } }
+                AppIconTile { label: "Terminal"; icon-kind: "terminal"; tapped => { root.launcher-open = false; root.win-open("terminal"); } }
             }
-
             HorizontalLayout {
                 alignment: space-around;
-                DesktopAppIcon { label: "Files"; icon-kind: "files"; tapped => { root.launcher-open = false; root.files-home(); root.win-open("files"); } }
-                DesktopAppIcon { label: "Monitor"; icon-kind: "monitor"; tapped => { root.launcher-open = false; root.refresh-monitor(); root.win-open("monitor"); } }
-                DesktopAppIcon { label: "Control"; icon-kind: "control"; tapped => { root.launcher-open = false; root.control-center-open = true; } }
-                DesktopAppIcon { label: "Lock"; icon-kind: "lock"; tapped => { root.launcher-open = false; root.locked = true; } }
+                AppIconTile { label: "Files"; icon-kind: "files"; tapped => { root.launcher-open = false; root.files-home(); root.win-open("files"); } }
+                AppIconTile { label: "Monitor"; icon-kind: "monitor"; tapped => { root.launcher-open = false; root.refresh-monitor(); root.win-open("monitor"); } }
+                AppIconTile { label: "Control"; icon-kind: "control"; tapped => { root.launcher-open = false; root.control-center-open = true; } }
+                AppIconTile { label: "Lock"; icon-kind: "lock"; tapped => { root.launcher-open = false; root.locked = true; } }
             }
         }
     }
 
     // -----------------------------------------------------------------
-    // Control Center & Notifications Panel
+    // CONTROL CENTER & NOTIFICATION SHADE
     // -----------------------------------------------------------------
     if control-center-open && !locked: Rectangle {
-        x: parent.width - self.width - 12px;
-        y: 42px;
-        width: min(parent.width - 24px, 348px);
-        height: 460px;
+        x: root.is-compact() ? 10px : parent.width - self.width - 12px;
+        y: root.is-compact() ? 36px : 42px;
+        width: root.is-compact() ? parent.width - 20px : 356px;
+        height: min(parent.height - 96px, 500px);
         border-radius: OrangeTheme.radius-window;
         background: #12141cf8;
         border-width: 1px;
@@ -1009,71 +1419,47 @@ export component OrangeShellWindow inherits Window {
         drop-shadow-color: #00000088;
 
         VerticalLayout {
-            padding: 14px;
-            spacing: 10px;
-
+            padding: 14px; spacing: 10px;
             HorizontalLayout {
                 alignment: space-between;
                 Text { text: "Control Center"; color: OrangeTheme.text-primary; font-size: 13.5px; font-weight: 600; vertical-alignment: center; }
                 OrangeButton { width: 58px; compact: true; label: "Close"; clicked => { root.control-center-open = false; } }
             }
-
             HorizontalLayout {
                 spacing: 8px;
-                OrangeSwitch { horizontal-stretch: 1; title: "Wi-Fi"; subtitle: wifi-enabled ? "On" : "Off"; checked <=> root.wifi-enabled; }
-                OrangeSwitch { horizontal-stretch: 1; title: "Bluetooth"; subtitle: bluetooth-enabled ? "On" : "Off"; checked <=> root.bluetooth-enabled; }
+                OrangeSwitch { horizontal-stretch: 1; title: "Wi-Fi"; subtitle: wifi-enabled ? "Preview On" : "Off"; checked <=> root.wifi-enabled; toggled => { root.settings-changed(); } }
+                OrangeSwitch { horizontal-stretch: 1; title: "Bluetooth"; subtitle: bluetooth-enabled ? "Preview On" : "Off"; checked <=> root.bluetooth-enabled; toggled => { root.settings-changed(); } }
             }
-
-            HorizontalLayout {
-                spacing: 8px;
-                OrangeSwitch { horizontal-stretch: 1; title: "Slate"; subtitle: slate-theme ? "Slate" : "Obsidian"; checked <=> root.slate-theme; }
-                OrangeSwitch { horizontal-stretch: 1; title: "Safe-Area"; subtitle: safe-area-guides ? "On" : "Off"; checked <=> root.safe-area-guides; }
-            }
-
-            OrangeSectionCard {
-                height: 40px;
-                HorizontalLayout {
-                    padding-left: 12px; padding-right: 12px; alignment: space-between;
-                    Text { text: "Brightness"; color: OrangeTheme.text-secondary; font-size: 12px; vertical-alignment: center; }
-                    HorizontalLayout {
-                        spacing: 6px;
-                        for lvl in [0.5, 0.75, 1.0]: OrangeButton {
-                            width: 44px;
-                            y: (parent.height - self.height) / 2;
-                            compact: true;
-                            label: round(lvl * 100) + "%";
-                            variant: abs(root.brightness - lvl) < 0.05 ? "primary" : "secondary";
-                            clicked => { root.brightness = lvl; }
-                        }
-                    }
-                }
-            }
+            OrangeSlider { label: "Brightness"; value <=> root.brightness; changed => { root.settings-changed(); } }
+            OrangeSlider { label: "Volume"; value <=> root.volume; changed => { root.settings-changed(); } }
 
             Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
 
             HorizontalLayout {
                 alignment: space-between;
                 Text { text: "Notifications (" + notifications.length + ")"; color: OrangeTheme.text-primary; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
-                if notifications.length > 0: OrangeButton { width: 58px; compact: true; label: "Clear"; clicked => { root.clear-notifications(); } }
+                if notifications.length > 0: OrangeButton { width: 64px; compact: true; label: "Clear All"; clicked => { root.clear-notifications(); } }
             }
 
             ScrollView {
                 vertical-stretch: 1;
                 VerticalLayout {
                     spacing: 6px;
-                    if notifications.length == 0: Text {
-                        text: "No new notifications";
-                        color: OrangeTheme.text-muted;
-                        font-size: 12px;
-                    }
-                    for note in notifications: OrangeSectionCard {
-                        min-height: 34px;
-                        Text {
-                            padding: 8px;
-                            text: note;
-                            color: OrangeTheme.text-secondary;
-                            font-size: 11.5px;
-                            wrap: word-wrap;
+                    if notifications.length == 0: Text { text: "No notifications"; color: OrangeTheme.text-muted; font-size: 12px; }
+                    for n[idx] in notifications: OrangeSectionCard {
+                        min-height: 40px;
+                        HorizontalLayout {
+                            padding: 8px; spacing: 8px; alignment: space-between;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 2px;
+                                Text { text: n.category; color: OrangeTheme.sunset-amber; font-size: 10px; font-weight: 600; }
+                                Text { text: n.message; color: OrangeTheme.text-secondary; font-size: 11.5px; wrap: word-wrap; }
+                            }
+                            OrangeIconButton {
+                                width: 22px; height: 22px; y: (parent.height - self.height) / 2;
+                                icon-kind: "close"; accessible-name: "Dismiss notification";
+                                clicked => { root.dismiss-notification(idx); }
+                            }
                         }
                     }
                 }
@@ -1083,70 +1469,34 @@ export component OrangeShellWindow inherits Window {
 
     if safe-area-guides: Rectangle {
         x: 0; y: 0; width: 100%; height: 36px;
-        background: #ef444424;
-        border-width: 1px;
-        border-color: #ef444488;
+        background: #ef444424; border-width: 1px; border-color: #ef444488;
     }
 
     // -----------------------------------------------------------------
-    // Lock Screen Overlay
+    // LOCK SCREEN OVERLAY
     // -----------------------------------------------------------------
     if locked: Rectangle {
-        width: 100%;
-        height: 100%;
+        width: 100%; height: 100%;
         background: #090a0e;
 
         VerticalLayout {
-            padding: 40px;
-            alignment: space-between;
-
+            padding: 40px; alignment: space-between;
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
-                    width: 128px; height: 26px;
-                    border-radius: 13px;
-                    background: OrangeTheme.accent-soft;
-                    border-width: 1px;
-                    border-color: OrangeTheme.accent-border;
-                    Text {
-                        text: "ORANGEOS 1.0";
-                        color: OrangeTheme.sunset-amber;
-                        font-size: 10.5px;
-                        font-weight: 700;
-                        letter-spacing: 1.2px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
+                    width: 128px; height: 26px; border-radius: 13px;
+                    background: OrangeTheme.accent-soft; border-width: 1px; border-color: OrangeTheme.accent-border;
+                    Text { text: "ORANGEOS 1.1"; color: OrangeTheme.sunset-amber; font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
-
             VerticalLayout {
-                spacing: 8px;
-                alignment: center;
-                Text {
-                    text: clock-text;
-                    color: OrangeTheme.text-primary;
-                    font-size: OrangeTheme.type-display;
-                    font-weight: 600;
-                    letter-spacing: -1.5px;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: date-text + "  ·  " + user-name;
-                    color: OrangeTheme.text-secondary;
-                    font-size: 14px;
-                    horizontal-alignment: center;
-                }
+                spacing: 8px; alignment: center;
+                Text { text: clock-text; color: OrangeTheme.text-primary; font-size: OrangeTheme.type-display; font-weight: 600; letter-spacing: -1.5px; horizontal-alignment: center; }
+                Text { text: date-text + "  ·  " + user-name; color: OrangeTheme.text-secondary; font-size: 14px; horizontal-alignment: center; }
             }
-
             HorizontalLayout {
                 alignment: center;
-                OrangeButton {
-                    width: 240px;
-                    label: "Click or Press Enter to Unlock";
-                    variant: "primary";
-                    clicked => { root.locked = false; }
-                }
+                OrangeButton { width: 240px; label: "Click or Press Enter to Unlock"; variant: "primary"; clicked => { root.locked = false; } }
             }
         }
     }
