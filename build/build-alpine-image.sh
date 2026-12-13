@@ -58,7 +58,7 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   apk add --no-cache \
     linux-lts openrc alpine-base busybox-static eudev udev-init-scripts \
     seatd libseat libinput libxkbcommon fontconfig freetype ttf-dejavu \
-    mesa-dri-gallium mesa-egl libdrm \
+    mesa-dri-gallium mesa-egl mesa-gbm libdrm \
     curl build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev
@@ -94,9 +94,9 @@ cp "${SCRIPT_DIR}/grub/grub.cfg" "${ISO_STAGING}/boot/grub/grub.cfg"
 
 chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add udev sysinit
-  rc-update add seatd default
+  rc-update add seatd sysinit
   mkdir -p /root/.local/share/orangeos/apps
-  printf "drm\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
+  printf "drm\nbochs\nvirtio_gpu\nevdev\nusbhid\nhid_generic\n" >> /etc/modules
 '
 
 cat > "${ROOTFS_DIR}/root/.profile" <<'PROFEOF'
@@ -104,8 +104,13 @@ if [ "$(tty 2>/dev/null)" = "/dev/tty1" ]; then
   export XDG_RUNTIME_DIR=/run/user/0
   mkdir -p "$XDG_RUNTIME_DIR"
   chmod 0700 "$XDG_RUNTIME_DIR"
+  modprobe bochs 2>/dev/null || true
   modprobe virtio_gpu 2>/dev/null || true
   modprobe evdev 2>/dev/null || true
+  for _i in 1 2 3 4 5 6 7 8 9 10; do
+    [ -S /run/seatd.sock ] && { [ -e /dev/dri/card0 ] || [ -e /dev/fb0 ]; } && break
+    sleep 0.5
+  done
   exec /usr/local/bin/orange-compositor --drm 2>&1 | tee /tmp/orangeos.log
 fi
 PROFEOF

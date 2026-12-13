@@ -41,7 +41,7 @@ fn launch_shell_and_wait() -> Result<(), String> {
     let mut cmd = Command::new(shell_bin);
     cmd.env("ORANGEOS_FULLSCREEN", "1");
     if !has_display_server() && std::env::var_os("SLINT_BACKEND").is_none() {
-        cmd.env("SLINT_BACKEND", "linuxkms-noseat");
+        cmd.env("SLINT_BACKEND", "linuxkms");
     }
 
     let mut child = cmd
@@ -64,7 +64,21 @@ fn launch_shell_and_wait() -> Result<(), String> {
         let sw_status = sw_child
             .wait()
             .map_err(|e| format!("failed waiting on software fallback {shell_bin}: {e}"))?;
-        println!("[orange-compositor] software fallback exited with {sw_status}");
+        if !sw_status.success() {
+            eprintln!("[orange-compositor] linuxkms-software exited with {sw_status}; retrying with linuxkms-noseat-software...");
+            let mut noseat_cmd = Command::new(shell_bin);
+            noseat_cmd
+                .env("ORANGEOS_FULLSCREEN", "1")
+                .env("LIBGL_ALWAYS_SOFTWARE", "1")
+                .env("SLINT_BACKEND", "linuxkms-noseat-software");
+            let mut noseat_child = noseat_cmd
+                .spawn()
+                .map_err(|e| format!("failed to spawn noseat fallback {shell_bin}: {e}"))?;
+            let noseat_status = noseat_child
+                .wait()
+                .map_err(|e| format!("failed waiting on noseat fallback {shell_bin}: {e}"))?;
+            println!("[orange-compositor] noseat software fallback exited with {noseat_status}");
+        }
     } else {
         println!("[orange-compositor] orange-shell exited with {status}");
     }
