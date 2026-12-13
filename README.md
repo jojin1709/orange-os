@@ -2,7 +2,7 @@
 <h1 align="center">OrangeOS</h1>
 <p align="center"><strong>100% Pure-Rust Mobile Operating System &amp; WSO</strong><br>Native Wayland compositor, Slint GPU shell, <code>.opa</code> packages, and Windows Subsystem for OrangeOS.</p>
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-ff7a1a?style=flat-square" alt="Version 0.1.0">
+  <img src="https://img.shields.io/badge/version-0.1.8-ff7a1a?style=flat-square" alt="Version 0.1.8">
   <img src="https://img.shields.io/badge/rust-pure%20rust-b7410e?style=flat-square&logo=rust" alt="100% Pure Rust">
   <img src="https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20WSL2%20%7C%20Windows-0b0c12?style=flat-square" alt="Platforms">
   <img src="https://img.shields.io/badge/license-MIT-4ade80?style=flat-square" alt="MIT License">
@@ -13,6 +13,8 @@
 > **Early Development Notice:** OrangeOS is an active, fast-moving systems project. Core compositor, shell, `.opa` packaging, and Alpine Linux ISO/WSL2 pipelines are functional and continuously evolving. Please search existing [issues](https://github.com/jojin1709/orange-os/issues) before opening a new one, and include build or runtime logs when reporting bugs.
 
 <p align="center">
+  <a href="https://jojin1709.github.io/orange-os/">Docs Website</a> ·
+  <a href="https://github.com/jojin1709/orange-os/releases/latest">Latest Release</a> ·
   <a href="https://github.com/jojin1709/orange-os/actions">CI Builds</a> ·
   <a href="#features">Features</a> ·
   <a href="#getting-started">Getting started</a> ·
@@ -51,9 +53,9 @@ cargo run -p orange-shell
 ### Option 2: Boot `orangeos-x86_64.iso` in QEMU / VMware / VirtualBox
 Download `orangeos-x86_64.iso` from the latest [GitHub Actions](https://github.com/jojin1709/orange-os/actions) artifact (or [Releases](https://github.com/jojin1709/orange-os/releases) on `v*` tags), then boot it with QEMU:
 ```powershell
-qemu-system-x86_64 -m 2048 -smp 2 -cdrom dist/orangeos-x86_64.iso -vga virtio
+qemu-system-x86_64 -m 2048 -smp 2 -cdrom dist/orangeos-x86_64.iso -vga std -display sdl -usb -device usb-tablet
 ```
-OpenRC automatically logs in on `tty1`, starts `udev` and `seatd`, and launches `orange-compositor` → `orange-shell` full-screen.
+OpenRC automatically logs in on `tty1`, starts `udev` and `seatd`, and launches `orange-compositor` → `orange-shell` full-screen. Click **Swipe Up or Click to Unlock** (or press `Enter` / `Space` / `↑`), and press `Esc` to return Home.
 
 ### Option 3: Windows Subsystem for OrangeOS (`wso.exe`)
 1. Ensure WSL2 is enabled on Windows (`wsl --install` in an elevated PowerShell).
@@ -120,7 +122,8 @@ Windows Desktop (wso.exe / WSLg)   OR   Bare-Metal / QEMU / VMware (GRUB + Alpin
 - `crates/opa-packager` — `.opa` archive library and `opa` CLI (`pack`, `inspect`, `install`).
 - `crates/wso-cli` — Windows Subsystem for OrangeOS controller (`wso.exe`).
 - `build/` — Reproducible Alpine Linux (`x86_64` musl) build script, OpenRC `inittab` & service, and GRUB config.
-- `.github/workflows/build-orangeos.yml` — Automated CI pipeline building `orangeos-x86_64.iso` and `orangeos-wsl.tar.gz`.
+- `docs/` — Editorial GitHub Pages documentation website (`https://jojin1709.github.io/orange-os/`).
+- `.github/workflows/` — Automated CI pipelines for `orangeos-x86_64.iso`, `orangeos-wsl.tar.gz`, and GitHub Pages.
 
 ---
 
