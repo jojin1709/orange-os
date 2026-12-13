@@ -54,18 +54,18 @@ h1 i{display:block;font-weight:400;font-size:94px;color:#231811}
 .pn small{position:absolute;left:58px;top:calc(50% + 4px);font-size:10.4px;color:#6d6c69;white-space:nowrap}
 .bk .pn{background:#ebebe9!important;box-shadow:none}.bk .pn *{opacity:0}
 
-.card{background:#fdfdfc;border-radius:24px;box-shadow:0 0 0 1px #00000009,0 22px 40px -22px #28231947;padding:28px;font-size:13.5px;line-height:18px;color:#8c8b88;animation:fl 6s ease-in-out infinite}
-.card h4{font-size:17.5px;line-height:21px;font-weight:500;color:#151515;margin:18px 0 8px}
+.card{background:#fdfdfc;border-radius:24px;box-shadow:0 0 0 1px #00000009,0 22px 40px -22px #28231947;padding:26px;font-size:13.5px;line-height:19px;color:#8c8b88;animation:fl 6s ease-in-out infinite}
+.card h4{font-size:17.5px;line-height:21px;font-weight:500;color:#151515;margin:16px 0 8px}
 .card s{display:block;width:33px;height:33px;border-radius:50%;background:repeating-linear-gradient(90deg,#ff6b1a 0 2px,#f0efec 2px 5px);border:9px solid #f0efec}
-.l{left:110px;top:264px;width:206px;height:197px;rotate:-6deg}
-.r{left:1132px;top:366px;width:194px;height:190px;rotate:8deg;animation-delay:-2s}
+.l{left:110px;top:264px;width:210px;min-height:197px;rotate:-6deg}
+.r{left:1124px;top:360px;width:206px;min-height:196px;rotate:8deg;animation-delay:-2s}
 .foot{top:747px;font-size:15.5px;line-height:20px;color:#8b8a87}
 @keyframes fl{50%{translate:0 -9px}}
 @keyframes rise{from{opacity:0;translate:0 18px;filter:blur(12px)}}
 h1,.sub,.pill,.phone-hero,.card{animation:rise 1s cubic-bezier(.2,.8,.2,1) both}
 .card{animation:rise 1s .6s both,fl 6s 1.6s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
-.av{display:flex}.av i{width:31px;height:31px;border-radius:50%;margin-right:-8px;box-shadow:0 0 0 2px #fdfdfc;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:600;color:#fff;background:linear-gradient(135deg,#ff9a3c,#ff5e1a)}
+.av{display:flex}.av i{width:32px;height:32px;border-radius:50%;margin-right:-6px;box-shadow:0 0 0 2px #fdfdfc;display:grid;place-items:center;font-style:normal;font-size:10px;font-weight:600;letter-spacing:-.02em;color:#fff;background:linear-gradient(135deg,#ff9a3c,#ff5e1a);overflow:hidden}
 .av i:nth-child(2){background:linear-gradient(135deg,#38bdf8,#0284c7)}
 .av i:nth-child(3){background:linear-gradient(135deg,#a855f7,#6d28d9)}
 .av i:last-child{background:#fff;color:#111;border:1px solid #e5e5e0}
@@ -152,7 +152,7 @@ pre code{background:none;padding:0}
 </div>
 
 <div class="card l"><s></s><h4>Zero Electron.<br>100% Native.</h4>Slint GPU UI + Alpine<br>musl live ISO.</div>
-<div class="card r"><div class="av"><i>.opa</i><i>ISO</i><i>+</i></div><h4>Install once,<br>run anywhere.</h4>Bundle apps in <code>.opa</code><br>or launch via WSO.</div>
+<div class="card r"><div class="av"><i>OP</i><i>IS</i><i>+</i></div><h4>Install once,<br>run anywhere.</h4>Bundle apps in .opa<br>or launch via WSO.</div>
 
 <p class="a foot" style="left:84px">Created by <strong>Jojin John</strong><br>MIT Open Source.</p>
 <p class="a foot" style="left:1240px;top:810px">Zero bloat.<br>Pure Rust.</p>
@@ -259,8 +259,8 @@ opa install my-app.opa</code></pre>
 
 <script>
 const P=[
-  [-18,34,-34,84,'Wayland','DRM/KMS & WSLg.','#ff7a24'],
-  [-5,30,102,74,'Slint UI','GPU-rendered shell.','#38bdf8'],
+  [-18,34,-44,84,'Wayland','DRM/KMS & WSLg.','#ff7a24'],
+  [-5,30,136,74,'Slint UI','GPU-rendered shell.','#38bdf8'],
   [47,39,44,74,'.opa Apps','Signed ZIP bundles.','#a855f7'],
   [-42,30,86,90,'','','or'],
   [44,29,158,76,'','','dk'],
