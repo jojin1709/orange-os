@@ -1,5 +1,23 @@
 // Pure Slint Path vector icons on a crisp 24x24 grid
 
+export component OrangeOSLogo inherits Rectangle {
+    in property <length> logo-size: 20px;
+    in property <bool> monochrome-white: false;
+    width: logo-size;
+    height: logo-size;
+    background: transparent;
+
+    // Folded-drop outer ribbon + rounder inner hole
+    Path {
+        width: 100%; height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 512; viewbox-height: 512;
+        fill-rule: evenodd;
+        fill: monochrome-white ? #ffffff : @linear-gradient(145deg, #ffa91f 0%, #ff6e0a 55%, #f24400 100%);
+        stroke: transparent;
+        commands: "M294 34 C162 72 74 176 74 292 C74 396 154 474 258 474 C364 474 438 396 438 292 C438 198 386 112 294 34 Z M256 176 C210 176 180 220 180 282 C180 342 214 378 256 378 C298 378 332 342 332 282 C332 220 302 176 256 176 Z";
+    }
+}
+
 export component VectorIcon inherits Rectangle {
     in property <string> kind: "store";
     in property <color> icon-color: #f3f4f6;
@@ -62,7 +80,42 @@ export component VectorIcon inherits Rectangle {
         width: 100%; height: 100%;
         viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
         stroke: icon-color; stroke-width: 2px; fill: transparent;
-        commands: "M4 7 L20 7 M4 12 L20 12 M4 17 L20 17 M9 5 L9 9 M15 10 L15 14 M11 15 L11 19";
+        commands: "M4 8 L20 8 M4 16 L20 16 M8 5.5 L8 10.5 M16 13.5 L16 18.5";
+    }
+
+    if kind == "bluetooth": Path {
+        width: 100%; height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M7 7 L17 17 L12 21 L12 3 L17 7 L7 17";
+    }
+
+    if kind == "power": Path {
+        width: 100%; height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M12 3 L12 11 M6.5 6.5 A8 8 0 1 0 17.5 6.5";
+    }
+
+    if kind == "reboot": Path {
+        width: 100%; height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M4 12 A8 8 0 1 1 6.5 17.5 M4 7 L4 12 L9 12";
+    }
+
+    if kind == "theme": Path {
+        width: 100%; height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M12 3 A9 9 0 1 0 21 12 C21 10 19.5 9 18 9 L16 9 C14.5 9 13.5 10 13.5 11.5 C13.5 13 12.5 14 11 14";
+    }
+
+    if kind == "user": Path {
+        width: 100%; height: 100%;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        stroke: icon-color; stroke-width: 2px; fill: transparent;
+        commands: "M12 12 A4 4 0 1 0 12 4 A4 4 0 1 0 12 12 Z M4 20 C4 16 8 14 12 14 C16 14 20 16 20 20";
     }
 
     if kind == "lock": Path {

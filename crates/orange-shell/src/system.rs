@@ -1184,6 +1184,25 @@ mod tests {
         assert!(crashes.contains("crates/orange-shell/src/main.rs:42"));
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn preview_acknowledgement_persists_in_temp_dir() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_preview_ack_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        assert!(!is_preview_acknowledged(&tmp));
+        mark_preview_acknowledged(&tmp);
+        assert!(is_preview_acknowledged(&tmp));
+        let _ = fs::remove_dir_all(&tmp);
+    }
+}
+
+pub fn is_preview_acknowledged(data_dir: &Path) -> bool {
+    data_dir.join("preview_acknowledged.flag").exists()
+}
+
+pub fn mark_preview_acknowledged(data_dir: &Path) {
+    let path = data_dir.join("preview_acknowledged.flag");
+    let _ = atomic_write(&path, b"acknowledged\n");
 }
 
 pub fn detect_current_timezone() -> String {

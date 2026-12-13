@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <clipPath id="og-drop-b">
+      <path fill-rule="evenodd" d="M294 34 C162 72 74 176 74 292 C74 396 154 474 258 474 C364 474 438 396 438 292 C438 198 386 112 294 34 Z M256 176 C210 176 180 220 180 282 C180 342 214 378 256 378 C298 378 332 342 332 282 C332 220 302 176 256 176 Z"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#og-drop-b)">
+    <rect x="64" y="24" width="384" height="460" fill="#0b0c10"/>
+    <path d="M294 34 C228 118 148 228 168 338 C184 416 256 462 318 468 L130 480 L68 308 Z" fill="#000000"/>
+    <path d="M294 34 C330 142 348 258 312 374 C296 426 266 458 232 472 L446 476 L446 34 Z" fill="#181a22"/>
+  </g>
+</svg>
