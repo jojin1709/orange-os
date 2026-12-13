@@ -161,7 +161,7 @@ mdev -s || true
 echo "[orangeos-init] Loading storage & filesystem modules..."
 KVER=$(uname -r)
 if [ -d "/lib/modules/${KVER}" ]; then
-  depmod -a "${KVER}" 2>/dev/null || true
+  [ -f "/lib/modules/${KVER}/modules.dep" ] || depmod -a "${KVER}" 2>/dev/null || true
   for m in ata_piix ahci libahci sd_mod sr_mod cdrom isofs squashfs overlay loop virtio_pci virtio_blk virtio_scsi ext4 mbcache jbd2 crc32c_generic crc16 uas usb_storage ehci_hcd xhci_pci uhci_hcd; do
     modprobe "$m" 2>/dev/null || true
   done

@@ -1018,13 +1018,17 @@ export component OrangeShellWindow inherits Window {
                                     Rectangle { height: 1px; background: OrangeTheme.border-subtle; }
                                     Text { text: "Time Zone"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; }
                                     OrangeListRow { title: "Active Time Zone"; trailing: root.current-timezone; }
-                                    HorizontalLayout {
-                                        spacing: 6px;
-                                        for tz in root.available-timezones: OrangeButton {
-                                            compact: true;
-                                            label: tz;
-                                            variant: root.current-timezone == tz ? "primary" : "secondary";
-                                            clicked => { root.select-timezone(tz); }
+                                    ScrollView {
+                                        height: 34px;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            alignment: start;
+                                            for tz in root.available-timezones: OrangeButton {
+                                                compact: true;
+                                                label: tz;
+                                                variant: root.current-timezone == tz ? "primary" : "secondary";
+                                                clicked => { root.select-timezone(tz); }
+                                            }
                                         }
                                     }
 
@@ -1032,8 +1036,9 @@ export component OrangeShellWindow inherits Window {
                                     Text { text: "Power"; color: OrangeTheme.text-primary; font-size: 14px; font-weight: 600; }
                                     HorizontalLayout {
                                         spacing: 8px;
-                                        OrangeButton { compact: true; label: "Reboot"; variant: "secondary"; clicked => { root.power-confirm-action = "reboot"; } }
-                                        OrangeButton { compact: true; label: "Shut Down"; variant: "danger"; clicked => { root.power-confirm-action = "shutdown"; } }
+                                        alignment: start;
+                                        OrangeButton { compact: true; width: 110px; label: "Reboot"; variant: "secondary"; clicked => { root.power-confirm-action = "reboot"; } }
+                                        OrangeButton { compact: true; width: 110px; label: "Shut Down"; variant: "danger"; clicked => { root.power-confirm-action = "shutdown"; } }
                                     }
                                     if root.power-confirm-action != "": OrangeSectionCard {
                                         HorizontalLayout {
