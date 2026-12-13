@@ -1,0 +1,11 @@
+OrangeOS (orangeos-system)
+Copyright (c) 2026 Jojin John
+
+This project is licensed under the GNU General Public License v3.0 only
+(GPL-3.0-only). See the LICENSE file for the full license text.
+
+Releases published prior to the relicensing (v0.1.0 through v0.2.0) remain
+licensed under the MIT License as originally distributed.
+
+Third-party Rust crates, Alpine Linux packages, and system components retain
+their respective licenses and copyrights as documented in THIRD_PARTY_LICENSES.

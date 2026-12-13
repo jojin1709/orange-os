@@ -1,0 +1,60 @@
+# Third-Party Licenses & Source Availability
+
+OrangeOS (`orangeos-system`) builds on open-source Rust crates and Alpine Linux
+packages. Each third-party component retains its original copyright and license.
+
+## 1. Rust Crates (Workspace Dependencies)
+
+The exact dependency graph and crate versions are recorded in `Cargo.lock`. Key
+crates include:
+
+- **Slint (`slint`, `slint-build`, `i-slint-*`)** — Licensed under
+  `GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0`
+  (https://slint.dev/). Used by `orange-shell` under `GPL-3.0-only`.
+- **Smithay (`smithay`)** — Licensed under `MIT`
+  (https://github.com/Smithay/smithay). Used by `orange-compositor`.
+- **Core CLI, Serialization & Archive Crates**:
+  - `clap` (`MIT OR Apache-2.0`)
+  - `serde` (`MIT OR Apache-2.0`)
+  - `toml` (`MIT OR Apache-2.0`)
+  - `zip` (`MIT`)
+  - `windows-sys` (`MIT OR Apache-2.0`)
+  - `tracing` / `tracing-subscriber` (`MIT`)
+  - `winit` (`Apache-2.0`)
+  - `nix` / `rustix` / `calloop` (`MIT` / `Apache-2.0 WITH LLVM-exception`)
+
+Transitive Rust dependencies in `Cargo.lock` use GPL-3.0-compatible open-source
+licenses (`MIT`, `Apache-2.0`, `BSD-2-Clause`, `BSD-3-Clause`, `ISC`, `Zlib`,
+`BSL-1.0`, `CC0-1.0`, `Unlicense`, `0BSD`, `Unicode-3.0`, `LGPL-2.1-or-later`,
+and `GPL-3.0-only`). You can inspect the full license list locally with:
+
+```sh
+cargo metadata --format-version 1
+```
+
+## 2. Alpine Linux Packages in `orangeos-x86_64.iso` & `orangeos-wsl.tar.gz`
+
+The live ISO and WSL rootfs are built from **Alpine Linux 3.21 (`x86_64`)**
+using `build/build-alpine-image.sh` and include runtime packages such as:
+
+- `linux-lts` (`GPL-2.0-only` — Linux kernel)
+- `busybox-static` (`GPL-2.0-only` — BusyBox)
+- `grub`, `grub-bios`, `grub-efi` (`GPL-3.0-or-later` — GNU GRUB bootloader)
+- `alpine-base`, `openrc` (`BSD-2-Clause` / Alpine licenses)
+- `eudev`, `udev-init-scripts` (`GPL-2.0-or-later` / `LGPL-2.1-or-later`)
+- `seatd`, `libseat` (`MIT`)
+- `libinput`, `libxkbcommon`, `libdrm` (`MIT` / `X11`)
+- `mesa-dri-gallium`, `mesa-egl`, `mesa-gbm` (`MIT` / Mesa licenses)
+- `fontconfig`, `freetype`, `ttf-dejavu` (`MIT` / `FTL` / `Bitstream-Vera`)
+
+## 3. Obtaining Source Code for GPL Components
+
+- **OrangeOS source code:** Available in this repository at
+  https://github.com/jojin1709/orange-os (matching each tagged release).
+- **Alpine Linux package sources (including `linux-lts`, `busybox-static`, `grub`, and `eudev`):**
+  Upstream Alpine APKBUILD definitions and source tarballs for Alpine 3.21 are
+  published at:
+  - https://gitlab.alpinelinux.org/alpine/aports/-/tree/3.21-stable
+  - https://dl-cdn.alpinelinux.org/alpine/v3.21/
+- **Rust crate sources:** Resolved from `crates.io` according to `Cargo.lock`
+  (run `cargo vendor` to download a complete local copy of all crate sources).

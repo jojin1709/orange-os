@@ -5,7 +5,7 @@
   <img src="https://img.shields.io/badge/version-0.2.0-ff7a1a?style=flat-square" alt="Version 0.2.0">
   <img src="https://img.shields.io/badge/rust-pure%20rust-b7410e?style=flat-square&logo=rust" alt="100% Pure Rust">
   <img src="https://img.shields.io/badge/platform-Linux%20x86__64%20%7C%20WSL2%20%7C%20Windows-0b0c12?style=flat-square" alt="Platforms">
-  <img src="https://img.shields.io/badge/license-MIT-4ade80?style=flat-square" alt="MIT License">
+  <img src="https://img.shields.io/badge/license-GPL--3.0--only-4ade80?style=flat-square" alt="GPL-3.0-only License">
 </p>
 
 **OrangeOS** (`orangeos-system`) is a pure-Rust mobile operating system workspace built from the ground up with a GPU-accelerated Wayland compositor (**Smithay**), a native declarative UI shell (**Slint**), a custom `.opa` (**Orange Package Archive**) application format, and **WSO** (*Windows Subsystem for OrangeOS*) so it runs seamlessly on bare-metal/VMs (`orangeos-x86_64.iso`), inside **WSL2/WSLg** on Windows (`orangeos-wsl.tar.gz`), and natively on desktop.
@@ -158,5 +158,8 @@ OrangeOS is built on the shoulders of remarkable open-source projects and commun
 
 ## License
 
-OrangeOS (`orangeos-system`) is licensed under the **[MIT License](LICENSE)** — Copyright © 2026 **Jojin John**.  
-Third-party dependencies, Alpine Linux packages, and upstream tools retain their respective open-source licenses.
+OrangeOS (`orangeos-system`) is licensed under the **[GNU General Public License v3.0 only (`GPL-3.0-only`)](LICENSE)** — Copyright © 2026 **Jojin John**. See [NOTICE](NOTICE), [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES), and [TRADEMARKS.md](TRADEMARKS.md) for attribution, third-party notices, and brand usage terms.
+
+> **Prior Releases:** Releases made before this relicensing (`v0.1.0` through `v0.2.0`) remain licensed under the MIT License as originally published.
+
+Third-party Rust crates, Alpine Linux packages, and upstream tools retain their respective open-source licenses.

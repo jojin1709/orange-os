@@ -90,6 +90,18 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
 echo "[5/7] Configuring OpenRC auto-login, seatd, udev & OrangeOS boot service..."
 install -m 0644 "${SCRIPT_DIR}/openrc/inittab" "${ROOTFS_DIR}/etc/inittab"
 install -m 0755 "${SCRIPT_DIR}/openrc/orangeos" "${ROOTFS_DIR}/etc/init.d/orangeos"
+install -d -m 0755 "${ROOTFS_DIR}/usr/share/licenses/orangeos"
+install -m 0644 "${WORKSPACE_ROOT}/LICENSE" "${ROOTFS_DIR}/usr/share/licenses/orangeos/LICENSE"
+install -m 0644 "${WORKSPACE_ROOT}/NOTICE" "${ROOTFS_DIR}/usr/share/licenses/orangeos/NOTICE"
+install -m 0644 "${WORKSPACE_ROOT}/THIRD_PARTY_LICENSES" "${ROOTFS_DIR}/usr/share/licenses/orangeos/THIRD_PARTY_LICENSES"
+cat > "${ROOTFS_DIR}/etc/os-release" <<'OSEOF'
+NAME="OrangeOS"
+ID=orangeos
+VERSION_ID=0.2.0
+PRETTY_NAME="OrangeOS (GPL-3.0-only)"
+HOME_URL="https://jojin1709.github.io/orange-os/"
+LICENSE="GPL-3.0-only"
+OSEOF
 cp "${SCRIPT_DIR}/grub/grub.cfg" "${ISO_STAGING}/boot/grub/grub.cfg"
 
 chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
@@ -194,7 +206,7 @@ chmod +x "${INITRD_DIR}/init"
 rm -rf "${ROOTFS_DIR}/boot"/*
 mksquashfs "${ROOTFS_DIR}" "${ISO_STAGING}/live/filesystem.squashfs" -comp gzip -noappend
 
-grub-mkrescue -o "${DIST_DIR}/orangeos-x86_64.iso" "${ISO_STAGING}"
+grub-mkrescue -V "ORANGEOS" -o "${DIST_DIR}/orangeos-x86_64.iso" "${ISO_STAGING}"
 
 echo "[build] Done!"
 ls -lh "${DIST_DIR}/orangeos-wsl.tar.gz" "${DIST_DIR}/orangeos-x86_64.iso"
