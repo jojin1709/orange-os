@@ -57,7 +57,8 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   apk update
   apk add --no-cache \
     linux-lts openrc alpine-base busybox-static eudev udev-init-scripts \
-    seatd libinput mesa-dri-gallium mesa-egl libdrm \
+    seatd libseat libinput libxkbcommon fontconfig freetype ttf-dejavu \
+    mesa-dri-gallium mesa-egl libdrm \
     curl build-base pkgconfig \
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev
@@ -77,6 +78,13 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
     wayland-dev libxkbcommon-dev eudev-dev libinput-dev libseat-dev \
     mesa-dev libdrm-dev fontconfig-dev freetype-dev || true
   rm -rf /src/orangeos-system /root/.cargo /root/.rustup /var/cache/apk/* /usr/share/man/* /usr/share/doc/*
+
+  # Verify zero missing shared libraries
+  ldd /usr/local/bin/orange-shell
+  if ldd /usr/local/bin/orange-shell | grep -q "not found"; then
+    echo "[build] ERROR: missing shared library for orange-shell!" >&2
+    exit 1
+  fi
 '
 
 echo "[5/7] Configuring OpenRC auto-login, seatd, udev & OrangeOS boot service..."

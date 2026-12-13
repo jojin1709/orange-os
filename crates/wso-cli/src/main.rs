@@ -280,6 +280,10 @@ fn cmd_vm(iso: Option<&PathBuf>, ram: u32) -> i32 {
         cmd.arg("-L").arg(share);
     }
     cmd.args([
+        "-accel",
+        "whpx,kernel-irqchip=off",
+        "-accel",
+        "tcg",
         "-m",
         &ram.to_string(),
         "-smp",
