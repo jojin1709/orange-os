@@ -687,8 +687,9 @@ pub fn run_install(
             fs::write(dst_mnt.join("etc/fstab"), fstab)
                 .map_err(|e| format!("Step 'Write fstab' failed: {e}"))?;
 
+            let ver = env!("CARGO_PKG_VERSION");
             let grub_cfg = format!(
-                "set timeout=2\nset default=0\n\nmenuentry \"OrangeOS\" {{\n    search --no-floppy --fs-uuid --set=root {uuid}\n    linux /boot/vmlinuz-lts root=UUID={uuid} rw loglevel=3 console=tty0 console=ttyS0,115200\n    initrd /boot/initramfs-orangeos\n}}\n\nmenuentry \"OrangeOS (Software GPU Safe Mode)\" {{\n    search --no-floppy --fs-uuid --set=root {uuid}\n    linux /boot/vmlinuz-lts root=UUID={uuid} rw LIBGL_ALWAYS_SOFTWARE=1 SLINT_BACKEND=linuxkms-software console=tty0 console=ttyS0,115200\n    initrd /boot/initramfs-orangeos\n}}\n"
+                "set timeout=2\nset default=0\n\nmenuentry \"OrangeOS {ver}\" {{\n    search --no-floppy --fs-uuid --set=root {uuid}\n    linux /boot/vmlinuz-lts root=UUID={uuid} rw loglevel=3 console=tty0 console=ttyS0,115200\n    initrd /boot/initramfs-orangeos\n}}\n\nmenuentry \"OrangeOS {ver} (Software GPU Safe Mode)\" {{\n    search --no-floppy --fs-uuid --set=root {uuid}\n    linux /boot/vmlinuz-lts root=UUID={uuid} rw orangeos.safemode=1 LIBGL_ALWAYS_SOFTWARE=1 SLINT_BACKEND=linuxkms-software console=tty0 console=ttyS0,115200\n    initrd /boot/initramfs-orangeos\n}}\n"
             );
             fs::write(dst_mnt.join("boot/grub/grub.cfg"), grub_cfg)
                 .map_err(|e| format!("Step 'Write grub.cfg' failed: {e}"))?;

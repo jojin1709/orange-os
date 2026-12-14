@@ -325,6 +325,40 @@ fn push_notification(ui: &OrangeShellWindow, category: &str, message: impl Into<
     ui.set_notifications(ModelRc::new(VecModel::from(items)));
 }
 
+fn is_safe_mode_cmdline(cmdline: &str) -> bool {
+    cmdline.split_whitespace().any(|tok| {
+        matches!(
+            tok,
+            "orangeos.safemode=1"
+                | "safemode"
+                | "SLINT_BACKEND=linuxkms-software"
+                | "LIBGL_ALWAYS_SOFTWARE=1"
+        )
+    })
+}
+
+fn is_safe_mode_active() -> bool {
+    if std::env::var_os("ORANGEOS_SAFE_MODE").is_some() {
+        return true;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(cmdline) = std::fs::read_to_string("/proc/cmdline") {
+            return is_safe_mode_cmdline(&cmdline);
+        }
+    }
+    false
+}
+
+fn is_software_backend() -> bool {
+    if std::env::var_os("LIBGL_ALWAYS_SOFTWARE").is_some() {
+        return true;
+    }
+    std::env::var("SLINT_BACKEND")
+        .map(|b| b.to_ascii_lowercase().contains("software"))
+        .unwrap_or(false)
+}
+
 fn create_shell_with_fallback() -> Result<OrangeShellWindow, slint::PlatformError> {
     match OrangeShellWindow::new() {
         Ok(ui) => Ok(ui),
@@ -365,6 +399,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let wm = Rc::new(RefCell::new(WindowManager::new()));
 
     // Load persisted Settings
+    let safe_mode = is_safe_mode_active();
+    let sw_backend = is_software_backend();
     let initial_settings = system::load_settings(&data_dir);
     ui.set_user_name(initial_settings.user_name.into());
     ui.set_wallpaper_id(initial_settings.wallpaper_id);
@@ -373,7 +409,13 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.set_accent_id(initial_settings.accent_id);
     ui.set_slate_theme(initial_settings.slate_theme);
     ui.set_text_scale(initial_settings.text_scale);
-    ui.set_reduced_motion(initial_settings.reduced_motion);
+    let effective_reduced_motion = initial_settings.reduced_motion || safe_mode;
+    ui.set_safe_mode(safe_mode);
+    ui.set_reduced_motion(effective_reduced_motion);
+    ui.global::<OrangeTheme>()
+        .set_reduced_motion(effective_reduced_motion || sw_backend);
+    ui.global::<OrangeTheme>()
+        .set_low_effects(effective_reduced_motion || sw_backend);
     ui.set_wifi_enabled(initial_settings.wifi_enabled);
     ui.set_bluetooth_enabled(initial_settings.bluetooth_enabled);
     ui.set_brightness(initial_settings.brightness);
@@ -401,8 +443,12 @@ fn main() -> Result<(), slint::PlatformError> {
             move || {
                 if let Some(ui) = ui_weak.upgrade() {
                     let (t, d) = system::read_local_clock_and_date();
-                    ui.set_clock_text(t.into());
-                    ui.set_date_text(d.into());
+                    if ui.get_clock_text().as_str() != t {
+                        ui.set_clock_text(t.into());
+                    }
+                    if ui.get_date_text().as_str() != d {
+                        ui.set_date_text(d.into());
+                    }
                 }
             },
         );
@@ -477,6 +523,10 @@ fn main() -> Result<(), slint::PlatformError> {
             if let Some(ui) = ui_weak.upgrade() {
                 ui.global::<OrangeTheme>()
                     .set_theme_id(ui.get_wallpaper_id());
+                let rm = ui.get_reduced_motion() || safe_mode;
+                ui.global::<OrangeTheme>()
+                    .set_reduced_motion(rm || sw_backend);
+                ui.global::<OrangeTheme>().set_low_effects(rm || sw_backend);
                 let s = ShellSettings {
                     user_name: ui.get_user_name().to_string(),
                     wallpaper_id: ui.get_wallpaper_id(),
@@ -1280,5 +1330,16 @@ mod tests {
 
         wm.close("store");
         assert_eq!(wm.taskbar_order, vec!["files"]);
+    }
+
+    #[test]
+    fn safe_mode_cmdline_detection() {
+        assert!(is_safe_mode_cmdline(
+            "root=UUID=1234 rw orangeos.safemode=1 console=tty0"
+        ));
+        assert!(is_safe_mode_cmdline(
+            "rw LIBGL_ALWAYS_SOFTWARE=1 SLINT_BACKEND=linuxkms-software"
+        ));
+        assert!(!is_safe_mode_cmdline("rw loglevel=3 console=tty0"));
     }
 }
