@@ -184,6 +184,7 @@ export component OrangeShellWindow inherits Window {
     in-out property <bool> show-mobile-system: true;
     in-out property <float> text-scale: 1.0;
     in-out property <bool> reduced-motion: false;
+    in-out property <bool> safe-mode: false;
     in-out property <bool> wifi-enabled: true;
     in-out property <bool> bluetooth-enabled: true;
     in-out property <float> brightness: 1.0;
@@ -334,7 +335,7 @@ export component OrangeShellWindow inherits Window {
         height: 100%;
         background: root.wallpaper-id == 2 || root.slate-theme
             ? #10141e
-            : (root.wallpaper-id == 1 ? #0b0c10 : @linear-gradient(165deg, #17100c 0%, #0b0d13 48%, #08090d 100%));
+            : #0b0d13;
 
         // Tasteful Horizon Rule (Desktop & Tablet)
         if !root.is-compact(): Rectangle {
@@ -362,7 +363,7 @@ export component OrangeShellWindow inherits Window {
     // =================================================================
     // DESKTOP & MOBILE WALLPAPER BACKDROP
     // =================================================================
-    Image {
+    if !root.safe-mode: Image {
         x: 0; y: 0; width: 100%; height: 100%;
         image-fit: cover;
         source: root.is-compact()
@@ -1454,7 +1455,7 @@ export component OrangeShellWindow inherits Window {
         background: OrangeTheme.glass-bg;
         border-width: 1px;
         border-color: root.is-compact() ? OrangeTheme.border-subtle : OrangeTheme.border-strong;
-        drop-shadow-blur: root.is-compact() ? 0px : 16px;
+        drop-shadow-blur: (root.is-compact() || root.reduced-motion || root.safe-mode || OrangeTheme.low-effects) ? 0px : 12px;
         drop-shadow-color: #00000080;
 
         if root.is-compact(): HorizontalLayout {
@@ -1523,7 +1524,7 @@ export component OrangeShellWindow inherits Window {
         background: OrangeTheme.glass-bg;
         border-width: 1px;
         border-color: OrangeTheme.border-strong;
-        drop-shadow-blur: 18px;
+        drop-shadow-blur: (root.reduced-motion || root.safe-mode || OrangeTheme.low-effects) ? 0px : 12px;
         drop-shadow-color: #00000088;
 
         VerticalLayout {
@@ -1549,7 +1550,7 @@ export component OrangeShellWindow inherits Window {
         background: OrangeTheme.glass-bg;
         border-width: 1px;
         border-color: OrangeTheme.border-strong;
-        drop-shadow-blur: 24px;
+        drop-shadow-blur: (root.reduced-motion || root.safe-mode || OrangeTheme.low-effects) ? 0px : 14px;
         drop-shadow-color: #00000088;
 
         VerticalLayout {
@@ -1588,7 +1589,7 @@ export component OrangeShellWindow inherits Window {
         background: OrangeTheme.glass-bg;
         border-width: 1px;
         border-color: OrangeTheme.border-strong;
-        drop-shadow-blur: 24px;
+        drop-shadow-blur: (root.reduced-motion || root.safe-mode || OrangeTheme.low-effects) ? 0px : 14px;
         drop-shadow-color: #00000088;
 
         VerticalLayout {
@@ -1669,7 +1670,7 @@ export component OrangeShellWindow inherits Window {
         width: 100%; height: 100%;
         background: #090a0e;
 
-        Image {
+        if !root.safe-mode: Image {
             x: 0; y: 0; width: 100%; height: 100%;
             image-fit: cover;
             source: root.is-compact()

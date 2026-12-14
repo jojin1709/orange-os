@@ -24,7 +24,7 @@ export component OrangeButton inherits Rectangle {
     border-color: fs.has-focus
         ? OrangeTheme.focus-ring
         : (variant == "primary" ? OrangeTheme.accent : (variant == "ghost" ? transparent : OrangeTheme.border-subtle));
-    animate background { duration: 100ms; }
+    animate background { duration: OrangeTheme.reduced-motion ? 0ms : 100ms; }
 
     HorizontalLayout {
         padding-left: compact ? 12px : 16px;
@@ -86,7 +86,7 @@ export component OrangeSwitch inherits Rectangle {
     border-color: fs.has-focus
         ? OrangeTheme.focus-ring
         : (checked ? OrangeTheme.accent-border : OrangeTheme.border-subtle);
-    animate background { duration: 120ms; }
+    animate background { duration: OrangeTheme.reduced-motion ? 0ms : 120ms; }
 
     HorizontalLayout {
         padding: OrangeTheme.space-md;
@@ -122,7 +122,7 @@ export component OrangeSwitch inherits Rectangle {
                 y: 3px;
                 border-radius: 7px;
                 background: #ffffff;
-                animate x { duration: 120ms; easing: ease-out; }
+                animate x { duration: OrangeTheme.reduced-motion ? 0ms : 120ms; easing: ease-out; }
             }
         }
     }
@@ -352,7 +352,7 @@ export component DesktopWindow inherits Rectangle {
     background: OrangeTheme.bg-window;
     border-width: 1px;
     border-color: is-active ? OrangeTheme.accent-border : OrangeTheme.border-strong;
-    drop-shadow-blur: is-active ? 24px : 12px;
+    drop-shadow-blur: (reduced-motion || OrangeTheme.low-effects) ? 0px : (is-active ? 14px : 6px);
     drop-shadow-color: #00000080;
     clip: true;
 

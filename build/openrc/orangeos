@@ -20,8 +20,12 @@ start_pre() {
     export LIBSEAT_BACKEND=seatd
     export ORANGEOS_FULLSCREEN=1
 
-    # Automatic software GL fallback if no hardware DRI device is present
-    if [ ! -e /dev/dri/card0 ] && [ ! -e /dev/dri/renderD128 ]; then
+    # Safe Mode or missing 3D render node -> software renderer
+    if grep -qE '(orangeos\.safemode=1|SLINT_BACKEND=linuxkms-software|LIBGL_ALWAYS_SOFTWARE=1)' /proc/cmdline 2>/dev/null; then
+        export ORANGEOS_SAFE_MODE=1
+        export LIBGL_ALWAYS_SOFTWARE=1
+        export SLINT_BACKEND=linuxkms-software
+    elif [ ! -e /dev/dri/renderD128 ] || { [ ! -e /dev/dri/card0 ] && [ ! -e /dev/dri/renderD128 ]; }; then
         export LIBGL_ALWAYS_SOFTWARE=1
         export SLINT_BACKEND=linuxkms-software
     else

@@ -97,19 +97,26 @@ install -d -m 0755 "${ROOTFS_DIR}/usr/share/licenses/orangeos"
 install -m 0644 "${WORKSPACE_ROOT}/LICENSE" "${ROOTFS_DIR}/usr/share/licenses/orangeos/LICENSE"
 install -m 0644 "${WORKSPACE_ROOT}/NOTICE" "${ROOTFS_DIR}/usr/share/licenses/orangeos/NOTICE"
 install -m 0644 "${WORKSPACE_ROOT}/THIRD_PARTY_LICENSES" "${ROOTFS_DIR}/usr/share/licenses/orangeos/THIRD_PARTY_LICENSES"
-cat > "${ROOTFS_DIR}/etc/os-release" <<'OSEOF'
+ORANGEOS_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' "${WORKSPACE_ROOT}/Cargo.toml" | head -n1)
+ORANGEOS_VERSION="${ORANGEOS_VERSION:-0.2.0}"
+
+cat > "${ROOTFS_DIR}/etc/os-release" <<OSEOF
 NAME="OrangeOS"
 ID=orangeos
-VERSION_ID=0.2.0
-PRETTY_NAME="OrangeOS (GPL-3.0-only)"
+VERSION_ID=${ORANGEOS_VERSION}
+PRETTY_NAME="OrangeOS ${ORANGEOS_VERSION} (GPL-3.0-only)"
 HOME_URL="https://jojin1709.github.io/orange-os/"
 LICENSE="GPL-3.0-only"
 OSEOF
-cp "${SCRIPT_DIR}/grub/grub.cfg" "${ISO_STAGING}/boot/grub/grub.cfg"
+sed "s/OrangeOS 0\.2\.0/OrangeOS ${ORANGEOS_VERSION}/g" "${SCRIPT_DIR}/grub/grub.cfg" > "${ISO_STAGING}/boot/grub/grub.cfg"
 
 chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
   rc-update add udev sysinit
+  rc-update add udev-trigger sysinit
+  rc-update add udev-settle sysinit
   rc-update add seatd sysinit
+  rc-update add killprocs shutdown
+  rc-update add mount-ro shutdown
   mkdir -p /root/.local/share/orangeos/apps
   printf "drm\nbochs\nvirtio_gpu\nevdev\npsmouse\natkbd\nuhci_hcd\nehci_hcd\nxhci_pci\nusbhid\nhid_generic\n" >> /etc/modules
 '
@@ -164,7 +171,7 @@ echo "[orangeos-init] Loading storage & filesystem modules..."
 KVER=$(uname -r)
 if [ -d "/lib/modules/${KVER}" ]; then
   [ -f "/lib/modules/${KVER}/modules.dep" ] || depmod -a "${KVER}" 2>/dev/null || true
-  for m in ata_piix ahci libahci sd_mod sr_mod cdrom isofs squashfs overlay loop virtio_pci virtio_blk virtio_scsi ext4 mbcache jbd2 crc32c_generic crc16 uas usb_storage ehci_hcd xhci_pci uhci_hcd; do
+  for m in ata_piix ahci libahci sd_mod sr_mod cdrom isofs squashfs overlay loop virtio_pci virtio_blk virtio_scsi nvme nvme_core mmc_block sdhci sdhci-pci ext4 mbcache jbd2 crc32c_generic crc16 uas usb_storage ehci_hcd xhci_pci uhci_hcd; do
     modprobe "$m" 2>/dev/null || true
   done
 fi

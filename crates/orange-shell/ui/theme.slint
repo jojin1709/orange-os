@@ -1,6 +1,8 @@
 export global OrangeTheme {
     // Active theme: 0 = Obsidian Sunset (default dark) | 1 = Citrus Glass (light) | 2 = Minimal Pro (charcoal)
     in-out property <int> theme-id: 0;
+    in-out property <bool> reduced-motion: false;
+    in-out property <bool> low-effects: false;
 
     // Layered Surfaces (reactive to theme-id)
     out property <color> bg-desktop: theme-id == 1 ? #f3f4f6 : (theme-id == 2 ? #0d0e11 : #090a0e);
