@@ -13,8 +13,8 @@ pub enum CompositorBackend {
 impl CompositorBackend {
     pub fn from_env_or_arg(arg: Option<&str>) -> Self {
         match arg {
-            Some("drm") | Some("kms") => Self::DrmKms,
-            Some("nested") | Some("wslg") => Self::Nested,
+            Some("drm") | Some("--drm") | Some("kms") | Some("--kms") => Self::DrmKms,
+            Some("nested") | Some("--nested") | Some("wslg") | Some("--wslg") => Self::Nested,
             _ => {
                 if std::env::var_os("WAYLAND_DISPLAY").is_some()
                     || std::env::var_os("DISPLAY").is_some()
@@ -154,5 +154,17 @@ mod tests {
         st.touch_up(0);
         assert_eq!(st.active_touches.len(), 1);
         assert_eq!(st.active_touches[0].id, 1);
+    }
+
+    #[test]
+    fn backend_accepts_double_dash_flags() {
+        assert_eq!(
+            CompositorBackend::from_env_or_arg(Some("--drm")),
+            CompositorBackend::DrmKms
+        );
+        assert_eq!(
+            CompositorBackend::from_env_or_arg(Some("--nested")),
+            CompositorBackend::Nested
+        );
     }
 }
