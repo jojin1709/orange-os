@@ -45,6 +45,7 @@ EOF
 echo "[3/7] Copying OrangeOS workspace into chroot..."
 mkdir -p "${ROOTFS_DIR}/src/orangeos-system"
 cp -a "${WORKSPACE_ROOT}/Cargo.toml" "${ROOTFS_DIR}/src/orangeos-system/"
+cp -a "${WORKSPACE_ROOT}/Cargo.lock" "${ROOTFS_DIR}/src/orangeos-system/"
 cp -a "${WORKSPACE_ROOT}/crates" "${ROOTFS_DIR}/src/orangeos-system/"
 cp -a "${WORKSPACE_ROOT}/assets" "${ROOTFS_DIR}/src/orangeos-system/"
 
@@ -70,7 +71,7 @@ chroot "${ROOTFS_DIR}" /bin/sh -euo pipefail -c '
 
   cd /src/orangeos-system
   export RUSTFLAGS="-C target-feature=-crt-static"
-  cargo build --release --bin orange-compositor --bin orange-shell --bin opa
+  cargo build --release --locked --bin orange-compositor --bin orange-shell --bin opa
   install -m 0755 target/release/orange-compositor /usr/local/bin/orange-compositor
   install -m 0755 target/release/orange-shell /usr/local/bin/orange-shell
   install -m 0755 target/release/opa /usr/local/bin/opa

@@ -656,9 +656,11 @@ pub fn run_terminal_command_with_timeout(
         }
         #[cfg(not(windows))]
         {
+            use std::os::unix::process::CommandExt;
             Command::new("sh")
                 .args(["-c", trimmed])
                 .current_dir(&*cwd)
+                .process_group(0)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()
@@ -670,21 +672,46 @@ pub fn run_terminal_command_with_timeout(
         Err(e) => return (format!("Failed to execute '{trimmed}': {e}"), false),
     };
 
+    const MAX_TERMINAL_PIPE_BYTES: usize = 1024 * 1024;
+    fn drain_pipe_capped(mut pipe: impl Read, limit: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 8192];
+        let mut truncated = false;
+        loop {
+            match pipe.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if out.len() < limit {
+                        let keep = (limit - out.len()).min(n);
+                        out.extend_from_slice(&chunk[..keep]);
+                        if keep < n {
+                            truncated = true;
+                        }
+                    } else {
+                        truncated = true;
+                    }
+                }
+            }
+        }
+        if truncated {
+            out.extend_from_slice(b"\n...[output truncated at 1 MiB]...");
+        }
+        out
+    }
+
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let out_handle = std::thread::spawn(move || -> Vec<u8> {
-        let mut buf = Vec::new();
-        if let Some(mut s) = stdout_pipe {
-            let _ = s.read_to_end(&mut buf);
+        match stdout_pipe {
+            Some(s) => drain_pipe_capped(s, MAX_TERMINAL_PIPE_BYTES),
+            None => Vec::new(),
         }
-        buf
     });
     let err_handle = std::thread::spawn(move || -> Vec<u8> {
-        let mut buf = Vec::new();
-        if let Some(mut s) = stderr_pipe {
-            let _ = s.read_to_end(&mut buf);
+        match stderr_pipe {
+            Some(s) => drain_pipe_capped(s, MAX_TERMINAL_PIPE_BYTES),
+            None => Vec::new(),
         }
-        buf
     });
 
     let start = Instant::now();
@@ -701,6 +728,11 @@ pub fn run_terminal_command_with_timeout(
                         let _ = Command::new("taskkill")
                             .args(["/PID", &pid_str, "/T", "/F"])
                             .output();
+                    }
+                    #[cfg(unix)]
+                    {
+                        let pgid = format!("-{}", child.id());
+                        let _ = Command::new("kill").args(["-KILL", &pgid]).output();
                     }
                     let _ = child.kill();
                     let _ = child.wait();
@@ -928,6 +960,15 @@ pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
         s.timezone.replace(['\r', '\n'], "")
     );
     let _ = atomic_write(&path, content.as_bytes());
+}
+
+pub fn is_preview_acknowledged(data_dir: &Path) -> bool {
+    data_dir.join("preview_acknowledged.flag").exists()
+}
+
+pub fn mark_preview_acknowledged(data_dir: &Path) {
+    let path = data_dir.join("preview_acknowledged.flag");
+    let _ = atomic_write(&path, b"acknowledged\n");
 }
 
 #[cfg(test)]
@@ -1186,6 +1227,34 @@ mod tests {
     }
 
     #[test]
+    fn terminal_timeout_kills_compound_command_tree_fast() {
+        let mut cwd = std::env::temp_dir();
+        let cmd = if cfg!(windows) {
+            "ping -n 9 127.0.0.1 >nul & echo x"
+        } else {
+            "sleep 8; echo x"
+        };
+        let t0 = Instant::now();
+        let (out, _) = run_terminal_command_with_timeout(&mut cwd, cmd, Duration::from_millis(250));
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "compound timeout took {elapsed:?}: {out}"
+        );
+        assert!(out.contains("timed out"), "unexpected output: {out}");
+    }
+
+    #[test]
+    fn sanitize_log_text_truncates_non_ascii_on_char_boundary() {
+        let unit = "🔥日本語テスト — log entry\n";
+        let big = unit.repeat(1600);
+        assert!(big.len() > 32 * 1024);
+        let out = sanitize_log_text(&big);
+        assert!(out.starts_with("...[truncated]...\n"));
+        assert!(out.len() <= 32 * 1024 + 32);
+    }
+
+    #[test]
     fn preview_acknowledgement_persists_in_temp_dir() {
         let tmp = std::env::temp_dir().join(format!("orangeos_preview_ack_{}", std::process::id()));
         let _ = fs::remove_dir_all(&tmp);
@@ -1194,15 +1263,6 @@ mod tests {
         assert!(is_preview_acknowledged(&tmp));
         let _ = fs::remove_dir_all(&tmp);
     }
-}
-
-pub fn is_preview_acknowledged(data_dir: &Path) -> bool {
-    data_dir.join("preview_acknowledged.flag").exists()
-}
-
-pub fn mark_preview_acknowledged(data_dir: &Path) {
-    let path = data_dir.join("preview_acknowledged.flag");
-    let _ = atomic_write(&path, b"acknowledged\n");
 }
 
 pub fn detect_current_timezone() -> String {
@@ -1339,7 +1399,10 @@ pub fn sanitize_log_text(raw: &str) -> String {
     }
     let joined = lines.join("\n");
     if joined.len() > 32 * 1024 {
-        let start = joined.len() - 32 * 1024;
+        let mut start = joined.len() - 32 * 1024;
+        while start < joined.len() && !joined.is_char_boundary(start) {
+            start += 1;
+        }
         format!("...[truncated]...\n{}", &joined[start..])
     } else {
         joined

@@ -49,12 +49,6 @@ enum Commands {
         #[arg(long, default_value_t = 2048)]
         ram: u32,
     },
-    /// Inspect or bridge the qemu-vphone (vresearch101) source tree
-    Vphone {
-        /// Path to the qemu-vphone source directory (e.g. ../ios files)
-        #[arg(long)]
-        source: Option<PathBuf>,
-    },
 }
 
 fn build_wsl_shell_args() -> Vec<String> {
@@ -235,19 +229,10 @@ fn cmd_run(app: &str) -> i32 {
         eprintln!("[wso] {msg}");
         return 1;
     }
-    if !is_orangeos_distro_installed() {
-        eprintln!("[wso] '{DISTRO_NAME}' WSL2 distro is not installed. Run `wso setup` first.");
-        return 1;
-    }
-    println!("[wso] Launching '{app}' via WSLg...");
-    let args = build_wsl_run_args(app);
-    match Command::new("wsl.exe").args(&args).spawn() {
-        Ok(_) => 0,
-        Err(err) => {
-            eprintln!("[wso] Failed to launch '{app}': {err}");
-            1
-        }
-    }
+    eprintln!(
+        "[wso] Standalone `wso run {app}` is not supported yet; run `wso shell` and open apps from the shell."
+    );
+    1
 }
 
 fn cmd_install(path: &PathBuf) -> i32 {
@@ -271,10 +256,9 @@ fn cmd_install(path: &PathBuf) -> i32 {
 }
 
 fn find_qemu_binary() -> Option<(PathBuf, Option<PathBuf>)> {
-    let mut candidates = vec![
-        PathBuf::from(r"C:\Users\jojin\qemu\qemu-system-x86_64.exe"),
-        PathBuf::from(r"C:\Program Files\qemu\qemu-system-x86_64.exe"),
-    ];
+    let mut candidates = vec![PathBuf::from(
+        r"C:\Program Files\qemu\qemu-system-x86_64.exe",
+    )];
     if let Ok(profile) = std::env::var("USERPROFILE") {
         candidates.insert(
             0,
@@ -352,39 +336,6 @@ fn cmd_vm(iso: Option<&PathBuf>, ram: u32) -> i32 {
     }
 }
 
-fn cmd_vphone(source: Option<&PathBuf>) -> i32 {
-    let src_dir = source.cloned().unwrap_or_else(|| {
-        let p1 = PathBuf::from("..").join("ios files");
-        if p1.is_dir() {
-            p1
-        } else {
-            PathBuf::from("ios files")
-        }
-    });
-
-    if !src_dir.is_dir() {
-        eprintln!(
-            "[wso] qemu-vphone source directory not found at {}",
-            src_dir.display()
-        );
-        return 1;
-    }
-
-    let version =
-        std::fs::read_to_string(src_dir.join("VERSION")).unwrap_or_else(|_| "unknown".to_string());
-    println!(
-        "[wso] Found qemu-vphone source: {} (VERSION: {})",
-        src_dir.display(),
-        version.trim()
-    );
-    println!("[wso] Target machine: -M vresearch101 (Apple GXF + apple-gfx-mmio / reims-vgpu)");
-    println!("[wso] Note: qemu-vphone requires building with Meson/Ninja on a Linux x86_64 host");
-    println!(
-        "      and a user-supplied iOS firmware (.ipsw). Use `wso vm` to boot OrangeOS directly."
-    );
-    0
-}
-
 fn main() {
     let cli = Cli::parse();
     let code = match cli.command {
@@ -396,7 +347,6 @@ fn main() {
         Commands::Run { app } => cmd_run(&app),
         Commands::Install { path } => cmd_install(&path),
         Commands::Vm { iso, ram } => cmd_vm(iso.as_ref(), ram),
-        Commands::Vphone { source } => cmd_vphone(source.as_ref()),
     };
     std::process::exit(code);
 }
@@ -430,9 +380,6 @@ mod tests {
             Commands::Vm { ram, .. } => assert_eq!(ram, 4096),
             _ => panic!("expected Vm"),
         }
-
-        let c6 = Cli::try_parse_from(["wso", "vphone"]).unwrap();
-        assert!(matches!(c6.command, Commands::Vphone { .. }));
     }
 
     #[test]
