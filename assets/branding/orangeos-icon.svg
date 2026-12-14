@@ -1,18 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
   <defs>
-    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#2b1408"/>
-      <stop offset="55%" stop-color="#141320"/>
-      <stop offset="100%" stop-color="#090a0f"/>
+    <linearGradient id="og-outer" x1="110" y1="60" x2="410" y2="460" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffa91f"/>
+      <stop offset="52%" stop-color="#ff6e0a"/>
+      <stop offset="100%" stop-color="#f24400"/>
     </linearGradient>
-    <linearGradient id="orange" x1="32" y1="24" x2="96" y2="104" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#ffb067"/>
-      <stop offset="50%" stop-color="#ff7a1a"/>
-      <stop offset="100%" stop-color="#e04800"/>
+    <linearGradient id="og-fold" x1="130" y1="240" x2="320" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ff4d00"/>
+      <stop offset="100%" stop-color="#c42b00"/>
     </linearGradient>
+    <clipPath id="og-drop">
+      <path fill-rule="evenodd" d="M294 34 C162 72 74 176 74 292 C74 396 154 474 258 474 C364 474 438 396 438 292 C438 198 386 112 294 34 Z M256 176 C210 176 180 220 180 282 C180 342 214 378 256 378 C298 378 332 342 332 282 C332 220 302 176 256 176 Z"/>
+    </clipPath>
   </defs>
-  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)" stroke="#ffffff26" stroke-width="2"/>
-  <circle cx="64" cy="64" r="34" fill="url(#orange)"/>
-  <circle cx="64" cy="64" r="18" fill="#0b0c12"/>
-  <path d="M64 20 C72 20 77 27 74 33 C68 33 62 29 64 20 Z" fill="#4ade80"/>
+  <g clip-path="url(#og-drop)">
+    <rect x="64" y="24" width="384" height="460" fill="url(#og-outer)"/>
+    <path d="M294 34 C228 118 148 228 168 338 C184 416 256 462 318 468 L130 480 L68 308 Z" fill="url(#og-fold)"/>
+    <path d="M294 34 C330 142 348 258 312 374 C296 426 266 458 232 472 L446 476 L446 34 Z" fill="url(#og-outer)" opacity="0.92"/>
+  </g>
 </svg>

@@ -962,6 +962,15 @@ pub fn save_settings(data_dir: &Path, s: &ShellSettings) {
     let _ = atomic_write(&path, content.as_bytes());
 }
 
+pub fn is_preview_acknowledged(data_dir: &Path) -> bool {
+    data_dir.join("preview_acknowledged.flag").exists()
+}
+
+pub fn mark_preview_acknowledged(data_dir: &Path) {
+    let path = data_dir.join("preview_acknowledged.flag");
+    let _ = atomic_write(&path, b"acknowledged\n");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1243,6 +1252,16 @@ mod tests {
         let out = sanitize_log_text(&big);
         assert!(out.starts_with("...[truncated]...\n"));
         assert!(out.len() <= 32 * 1024 + 32);
+    }
+
+    #[test]
+    fn preview_acknowledgement_persists_in_temp_dir() {
+        let tmp = std::env::temp_dir().join(format!("orangeos_preview_ack_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        assert!(!is_preview_acknowledged(&tmp));
+        mark_preview_acknowledged(&tmp);
+        assert!(is_preview_acknowledged(&tmp));
+        let _ = fs::remove_dir_all(&tmp);
     }
 }
 
